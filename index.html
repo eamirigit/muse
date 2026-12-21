@@ -1496,6 +1496,70 @@ var ConvCodecs = (function () {
         var audio = document.getElementById("audio");
         var audioB = document.getElementById("audioB");
         var deckEls = [audio, audioB];
+        // iOS Safari suspends the Web Audio graph when the screen locks or
+        // the page goes to the background, which kills playback routed
+        // through createMediaElementSource. On iOS the <audio> elements
+        // therefore play directly (no graph): EQ/visualizer analysis and
+        // crossfade are desktop-only, but music keeps playing with the
+        // screen off and from the lock screen.
+        var isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
+          (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+        /* ---------------- Keep the screen awake while playing ---------------- */
+        var wakeLock = null, wakeWanted = false, wakePending = false, noSleepVideo = null;
+        function startNoSleepVideo() {
+          // Fallback for Safari versions without the Wake Lock API: a tiny
+          // muted looping inline video keeps the display from sleeping.
+          try {
+            if (!noSleepVideo) {
+              noSleepVideo = document.createElement("video");
+              noSleepVideo.muted = true;
+              noSleepVideo.loop = true;
+              noSleepVideo.playsInline = true;
+              noSleepVideo.setAttribute("playsinline", "");
+              noSleepVideo.setAttribute("muted", "");
+              noSleepVideo.style.cssText = "position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;";
+              noSleepVideo.src = "data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAN1bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAA+gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAp90cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAA+gAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAPoAAAQAAABAAAAAAIXbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAoAAAAKABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABwm1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAYJzdGJsAAAAvnN0c2QAAAAAAAAAAQAAAK5hdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFUxhdmM2My4yNC4xMDAgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAANGF2Y0MBZAAK/+EAF2dkAAqs2V7ARAAAAwAEAAADACg8SJZYAQAGaOvjyyLA/fj4AAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAABegAAAAAAAAABhzdHRzAAAAAAAAAAEAAAAFAAAIAAAAABRzdHNzAAAAAAAAAAEAAAABAAAAOGN0dHMAAAAAAAAABQAAAAEAABAAAAAAAQAAKAAAAAABAAAQAAAAAAEAAAAAAAAAAQAACAAAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAUAAAABAAAAKHN0c3oAAAAAAAAAAAAAAAUAAALEAAAADAAAAAwAAAAMAAAADAAAABRzdGNvAAAAAAAAAAEAAAOlAAAAYnVkdGEAAABabWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAtaWxzdAAAACWpdG9vAAAAHWRhdGEAAAABAAAAAExhdmY2My4xNi4xMDAAAAAIZnJlZQAAAvxtZGF0AAACrQYF//+p3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NCByMzEwOCAzMWUxOWY5IC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyMyAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTEgcmVmPTMgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MzoweDExMyBtZT1oZXggc3VibWU9NyBwc3k9MSBwc3lfcmQ9MS4wMDowLjAwIG1peGVkX3JlZj0xIG1lX3JhbmdlPTE2IGNocm9tYV9tZT0xIHRyZWxsaXM9MSA4eDhkY3Q9MSBjcW09MCBkZWFkem9uZT0yMSwxMSBmYXN0X3Bza2lwPTEgY2hyb21hX3FwX29mZnNldD0tMiB0aHJlYWRzPTEgbG9va2FoZWFkX3RocmVhZHM9MSBzbGljZWRfdGhyZWFkcz0wIG5yPTAgZGVjaW1hdGU9MSBpbnRlcmxhY2VkPTAgYmx1cmF5X2NvbXBhdD0wIGNvbnN0cmFpbmVkX2ludHJhPTAgYmZyYW1lcz0zIGJfcHlyYW1pZD0yIGJfYWRhcHQ9MSBiX2JpYXM9MCBkaXJlY3Q9MSB3ZWlnaHRiPTEgb3Blbl9nb3A9MCB3ZWlnaHRwPTIga2V5aW50PTI1MCBrZXlpbnRfbWluPTUgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD00MCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjAwAIAAAAAPZYiEABL//vet34FNwys9AAAACEGaJGxD//7gAAAACEGeQniCH6uBAAAACAGeYXRD/7OAAAAACAGeY2pD/7OB";
+              document.body.appendChild(noSleepVideo);
+            }
+            var p = noSleepVideo.play();
+            if (p && p.catch) p.catch(function () {});
+          } catch (e) {}
+        }
+        function stopNoSleepVideo() {
+          try { if (noSleepVideo) noSleepVideo.pause(); } catch (e) {}
+        }
+        function acquireWakeLock() {
+          wakeWanted = true;
+          if ("wakeLock" in navigator && navigator.wakeLock && navigator.wakeLock.request) {
+            if (wakeLock || wakePending) return;
+            wakePending = true;
+            navigator.wakeLock.request("screen").then(function (lock) {
+              wakePending = false;
+              wakeLock = lock;
+              lock.addEventListener("release", function () { if (wakeLock === lock) wakeLock = null; });
+              if (!wakeWanted) releaseWakeLock();
+            }).catch(function () { wakePending = false; wakeLock = null; if (wakeWanted) startNoSleepVideo(); });
+          } else {
+            startNoSleepVideo();
+          }
+        }
+        function releaseWakeLock() {
+          wakeWanted = false;
+          stopNoSleepVideo();
+          if (wakeLock) {
+            var lock = wakeLock; wakeLock = null;
+            try { lock.release(); } catch (e) {}
+          }
+        }
+        document.addEventListener("visibilitychange", function () {
+          // The system drops the wake lock when the page is hidden; take it
+          // again on return if music is still playing.
+          if (document.visibilityState === "visible" && wakeWanted && current >= 0 && !audio.paused) {
+            wakeLock = null;
+            acquireWakeLock();
+          }
+        });
         var fileInput = document.getElementById("fileInput");
         var playlistEl = document.getElementById("playlist");
         var emptyState = document.getElementById("emptyState");
@@ -1623,6 +1687,7 @@ var ConvCodecs = (function () {
         syncVizModeLabels();
 
         function ensureGraph() {
+          if (isIOS) return; // direct element playback on iOS (see isIOS note)
           if (actx) { if (actx.state === "suspended") actx.resume(); return; }
           var AC = window.AudioContext || window.webkitAudioContext;
           if (!AC) return;
@@ -1733,6 +1798,15 @@ var ConvCodecs = (function () {
           var playing = actx && analyser && current >= 0 && (!audio.paused || (fade && decks && !decks[fade.toDeck].el.paused));
           var targets = new Array(BANDS).fill(0);
 
+          if (!playing && current >= 0 && !audio.paused) {
+            // No analyser (iOS direct playback): gentle synthetic motion so
+            // the visualizer still dances instead of sitting flat.
+            var tt = performance.now() / 1000;
+            for (var sb = 0; sb < BANDS; sb++) {
+              var env = 0.55 + 0.45 * Math.sin(tt * 2.1 + sb * 0.55) * Math.sin(tt * 0.7 + sb * 0.13);
+              targets[sb] = Math.max(0.04, Math.min(0.8, env * (0.75 - sb / BANDS * 0.35)));
+            }
+          }
           if (playing) {
             analyser.getByteFrequencyData(freqData);
             var binHz = actx.sampleRate / analyser.fftSize;
@@ -2669,7 +2743,9 @@ var ConvCodecs = (function () {
         // has "unlocked" it, so prime the idle deck once from a
         // gesture-driven play; its gain is 0, so this stays silent.
         function primeInactiveDeck() {
-          if (deckPrimed || current < 0 || !tracks[current]) return;
+          // Desktop only: on iOS there is no gain node to keep the primed
+          // deck silent, and crossfade is off there anyway.
+          if (isIOS || deckPrimed || current < 0 || !tracks[current]) return;
           deckPrimed = true;
           var other = deckEls[1 - activeDeck];
           try {
@@ -2860,10 +2936,30 @@ var ConvCodecs = (function () {
 
         function updatePlayUI() {
           var playing = !audio.paused && current >= 0;
+          if (playing) acquireWakeLock(); else releaseWakeLock();
+          if ("mediaSession" in navigator) {
+            try { navigator.mediaSession.playbackState = playing ? "playing" : (current >= 0 ? "paused" : "none"); } catch (e) {}
+          }
           playIcon.classList.toggle("hidden", playing);
           pauseIcon.classList.toggle("hidden", !playing);
           updateNowPlaying();
           refreshCurrentRow();
+        }
+
+        var lastPosSync = 0;
+        function syncPositionState() {
+          if (!("mediaSession" in navigator) || !navigator.mediaSession.setPositionState) return;
+          if (!isFinite(audio.duration) || audio.duration <= 0) return;
+          var nowMs = Date.now();
+          if (nowMs - lastPosSync < 1000) return;
+          lastPosSync = nowMs;
+          try {
+            navigator.mediaSession.setPositionState({
+              duration: audio.duration,
+              playbackRate: audio.playbackRate || 1,
+              position: Math.min(audio.currentTime || 0, audio.duration)
+            });
+          } catch (e) {}
         }
 
         /* ---------------- Events ---------------- */
@@ -2954,7 +3050,7 @@ var ConvCodecs = (function () {
             var idx = el === audio ? current
               : (fade && decks && el === decks[fade.toDeck].el ? fade.toIndex : -1);
             if (idx >= 0 && tracks[idx] && !tracks[idx].duration) tracks[idx].duration = el.duration;
-            if (el === audio) tDur.textContent = fmtTime(el.duration);
+            if (el === audio) { tDur.textContent = fmtTime(el.duration); lastPosSync = 0; syncPositionState(); }
           });
           el.addEventListener("timeupdate", function () {
             if (el !== audio) return;
@@ -2964,6 +3060,7 @@ var ConvCodecs = (function () {
               seek.value = p;
               paintRange(seek, p / 10);
             }
+            syncPositionState();
             maybeAutoCrossfade();
           });
         }
@@ -3009,7 +3106,7 @@ var ConvCodecs = (function () {
           // Keep the element itself at full volume and control loudness with
           // the gain node — iOS Safari ignores element volume changes, which
           // is why the slider used to do nothing on iPhone.
-          audio.volume = 1;
+          audio.volume = isIOS ? volumeLevel : 1;
           if (masterGain && actx) {
             // Perceptual curve: finer control at low volumes, smooth ramp.
             masterGain.gain.setTargetAtTime(Math.pow(volumeLevel, 1.6), actx.currentTime, 0.03);
@@ -3061,7 +3158,17 @@ var ConvCodecs = (function () {
             navigator.mediaSession.setActionHandler("nexttrack", function () { next(false); });
             navigator.mediaSession.setActionHandler("previoustrack", function () { prev(); });
             navigator.mediaSession.setActionHandler("seekto", function (d) {
-              if (d.seekTime != null) audio.currentTime = d.seekTime;
+              if (d.seekTime != null) { audio.currentTime = d.seekTime; lastPosSync = 0; syncPositionState(); }
+            });
+            navigator.mediaSession.setActionHandler("seekbackward", function (d) {
+              audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10));
+            });
+            navigator.mediaSession.setActionHandler("seekforward", function (d) {
+              audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + (d.seekOffset || 10));
+            });
+            navigator.mediaSession.setActionHandler("stop", function () {
+              if (fade) finishFade(true);
+              audio.pause();
             });
           } catch (e) {}
         }
