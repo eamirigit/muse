@@ -1774,15 +1774,20 @@ var ConvCodecs = (function () {
            shows the frame matching audio.currentTime, so it follows
            the actual rhythm, seeks and track changes. Analysis runs
            in the background and never delays playback. */
-        // Calibrated to reproduce the original AnalyserNode visualizer
-        // exactly: fftSize 4096, Blackman window, magnitude / fftSize,
-        // smoothingTimeConstant 0.55, minDecibels -85, maxDecibels -25,
-        // then the same byte-domain band average (0.85 avg + 0.15 peak)
-        // and shaping in offlineBandTargets/drawViz. The analyser
-        // smooths once per animation frame (~60fps); frames here are
-        // 24fps, so the equivalent per-frame tau is 0.55^(60/24).
-        var VIZ_FFT = 4096, VIZ_HOP_SEC = 1 / 24;
-        var VIZ_TAU = Math.pow(0.55, 60 * VIZ_HOP_SEC);
+        // A frame-for-frame replica of the original AnalyserNode
+        // visualizer, precomputed from the file: fftSize 4096, Blackman
+        // window over the samples ENDING at each frame time (the
+        // analyser window is causal, never centred on "now"),
+        // magnitude / fftSize, smoothingTimeConstant 0.55 applied once
+        // per frame, minDecibels -85, maxDecibels -25, then the same
+        // byte-domain band average (0.85 avg + 0.15 peak) and shaping
+        // in offlineBandTargets/drawViz. Frames run at 60fps, the rate
+        // requestAnimationFrame fed the analyser, and drawing uses the
+        // latest frame as-is (no interpolation): a slower frame rate,
+        // centred windows or interpolated targets all change the
+        // rhythm and pattern of the bars versus the original.
+        var VIZ_FFT = 4096;
+        var VIZ_TAU = 0.55;
         var vizQueue = [], vizWorking = false;
         var vizNoteEl = document.getElementById("vizNote");
         function syncVizNote() {
@@ -1854,7 +1859,7 @@ var ConvCodecs = (function () {
         // Pure spectrum computation over mono samples; also exercised by
         // tests. Returns one 0..255 value per band per hop frame.
         function computeSpectrumFrames(mono, sampleRate) {
-          var hop = Math.max(1, Math.round(sampleRate * VIZ_HOP_SEC));
+          var hop = Math.max(1, Math.round(sampleRate / 60));
           var frameCount = Math.max(1, Math.ceil(mono.length / hop));
           var out = new Uint8Array(frameCount * BANDS);
           var ratio = Math.pow(FMAX / FMIN, 1 / BANDS);
@@ -1876,8 +1881,9 @@ var ConvCodecs = (function () {
           function step(maxFrames) {
             var endFrame = Math.min(frameCount, state.frame + maxFrames);
             for (; state.frame < endFrame; state.frame++) {
-              var center = state.frame * hop;
-              var start = center - (VIZ_FFT >> 1);
+              // Causal window ending at the frame time, exactly the
+              // samples the analyser would have seen at that moment.
+              var start = state.frame * hop - VIZ_FFT;
               for (var i = 0; i < VIZ_FFT; i++) {
                 var idx = start + i;
                 re[i] = (idx >= 0 && idx < mono.length ? mono[idx] : 0) * win[i];
@@ -1919,7 +1925,9 @@ var ConvCodecs = (function () {
             var AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
             if (!AC || !tr.file.arrayBuffer) { reject(new Error("unsupported")); return; }
             tr.file.arrayBuffer().then(function (buf) {
-              var ctx = new AC(1, 1, 44100);
+              // 48kHz: the sample rate the iPhone AudioContext (and
+              // therefore the original analyser) runs at.
+              var ctx = new AC(1, 1, 48000);
               return ctx.decodeAudioData(buf);
             }).then(function (decoded) {
               // Cap analysed length at 20 minutes for memory/time.
@@ -1934,7 +1942,9 @@ var ConvCodecs = (function () {
               mono = null;
               (function chunk() {
                 if (tracks.indexOf(tr) === -1) { resolve(); return; }
-                if (spec.step(48)) {
+                var deadline = Date.now() + 8, done = false;
+                while (!done && Date.now() < deadline) done = spec.step(8);
+                if (done) {
                   tr.vizFrames = spec.frames;
                   tr.vizFrameCount = spec.frameCount;
                   tr.vizHopSec = spec.hopSec;
@@ -1950,12 +1960,13 @@ var ConvCodecs = (function () {
         function offlineBandTargets(targets) {
           var tr = current >= 0 ? tracks[current] : null;
           if (!tr || !tr.vizFrames || audio.paused) return false;
-          var pos = (audio.currentTime || 0) / tr.vizHopSec;
-          var f0 = Math.max(0, Math.min(tr.vizFrameCount - 1, Math.floor(pos)));
-          var f1 = Math.min(tr.vizFrameCount - 1, f0 + 1);
-          var frac = Math.max(0, Math.min(1, pos - f0));
+          // Latest frame at or before the playback position, taken
+          // as-is: the analyser handed drawViz a fresh target every
+          // animation frame, never an interpolated one.
+          var f0 = Math.max(0, Math.min(tr.vizFrameCount - 1,
+            Math.floor((audio.currentTime || 0) / tr.vizHopSec)));
           for (var b = 0; b < BANDS; b++) {
-            var v = (tr.vizFrames[f0 * BANDS + b] * (1 - frac) + tr.vizFrames[f1 * BANDS + b] * frac) / 255;
+            var v = tr.vizFrames[f0 * BANDS + b] / 255;
             var tilt = 0.92 + 0.22 * (b / (BANDS - 1));
             targets[b] = Math.min(0.92, Math.pow(Math.min(1, v * tilt), 1.5) * 0.92);
           }
