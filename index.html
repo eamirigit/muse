@@ -2704,42 +2704,76 @@ var ConvCodecs = (function () {
         bgAudio.preload = "auto";
         bgAudio.setAttribute("playsinline", "");
         var bgMode = false, bgPrimed = false;
-        var wakeLock = null, noSleepVideo = null;
-
+        var wakeLock = null, wakePending = false, noSleepVideo = null;
+        var wakeArmed = false; // becomes true on the first user gesture
+        function wakeWanted() {
+          // Keep the screen awake the whole time the page is open and
+          // visible once the user has interacted (browsers require a
+          // gesture before media/Wake Lock can start), not only while a
+          // track happens to be playing.
+          return wakeArmed && !document.hidden;
+        }
         function syncWakeLock() {
-          var want = current >= 0 && !document.hidden &&
-            (!audio.paused || (fade && decks && !decks[fade.toDeck].el.paused));
-          if (!want) {
+          if (!wakeWanted()) {
             if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
-            if (noSleepVideo) noSleepVideo.pause();
+            if (noSleepVideo && !noSleepVideo.paused) noSleepVideo.pause();
             return;
           }
-          if (navigator.wakeLock && navigator.wakeLock.request) {
-            if (!wakeLock) {
-              navigator.wakeLock.request("screen").then(function (wl) {
-                wakeLock = wl;
-                wl.addEventListener("release", function () { if (wakeLock === wl) wakeLock = null; });
-              }, function () { startNoSleepVideo(); });
-            }
-          } else startNoSleepVideo();
+          // Run BOTH mechanisms together: iOS Safari may expose the Wake
+          // Lock API yet not honour it in a normal tab, and the muted
+          // looping video alone can be refused without a gesture. Either
+          // one holding is enough; together they cover both failure modes.
+          startNoSleepVideo();
+          if (navigator.wakeLock && navigator.wakeLock.request && !wakeLock && !wakePending) {
+            wakePending = true;
+            navigator.wakeLock.request("screen").then(function (wl) {
+              wakePending = false;
+              if (!wakeWanted()) { try { wl.release(); } catch (e) {} return; }
+              wakeLock = wl;
+              wl.addEventListener("release", function () {
+                if (wakeLock === wl) wakeLock = null;
+                if (wakeWanted()) syncWakeLock();
+              });
+            }, function () { wakePending = false; });
+          }
         }
         function startNoSleepVideo() {
-          // Fallback where Wake Lock is unavailable: a tiny muted looping
-          // inline video keeps the display awake. Invisible, no UI change.
+          // Tiny muted looping inline video (NoSleep-style): iOS keeps the
+          // display awake while a video is playing. Invisible, no UI change.
           try {
             if (!noSleepVideo) {
               noSleepVideo = document.createElement("video");
               noSleepVideo.muted = true;
+              noSleepVideo.defaultMuted = true;
               noSleepVideo.loop = true;
+              noSleepVideo.autoplay = true;
+              noSleepVideo.setAttribute("muted", "");
               noSleepVideo.setAttribute("playsinline", "");
-              noSleepVideo.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;";
+              noSleepVideo.setAttribute("webkit-playsinline", "");
+              noSleepVideo.setAttribute("aria-hidden", "true");
+              noSleepVideo.disablePictureInPicture = true;
+              noSleepVideo.style.cssText = "position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1;";
               noSleepVideo.src = "data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAV8bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAfQAAAH0AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAkF0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAH0AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAIAAAACAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAB9AAAAAAAABAAAAAAG5bWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAQABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABZG1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAASRzdGJsAAAAwHN0c2QAAAAAAAAAAQAAALBhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAIAAgBIAAAASAAAAAAAAAABFUxhdmM2My4yNC4xMDAgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAANmF2Y0MBZAAK/+EAGWdkAAqs2V+IiMBEAAADAAQAAAMACDxIllgBAAZo6+PLIsD9+PgAAAAAEHBhc3AAAAABAAAAAQAAABRidHJ0AAAAAAAAFigAAAAAAAAAGHN0dHMAAAAAAAAAAQAAAAEAAEAAAAAAHHN0c2MAAAAAAAAAAQAAAAEAAAABAAAAAQAAABRzdHN6AAAAAAAAAsUAAAABAAAAFHN0Y28AAAAAAAAAAQAABcEAAAJldHJhawAAAFx0a2hkAAAAAwAAAAAAAAAAAAAAAgAAAAAAAB9AAAAAAAAAAAAAAAABAQAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAJGVkdHMAAAAcZWxzdAAAAAAAAAABAAAfQAAABAAAAQAAAAAB3W1kaWEAAAAgbWRoZAAAAAAAAAAAAAAAAAAAH0AAACQAVcQAAAAAAC1oZGxyAAAAAAAAAABzb3VuAAAAAAAAAAAAAAAAU291bmRIYW5kbGVyAAAAAYhtaW5mAAAAEHNtaGQAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAUxzdGJsAAAAfnN0c2QAAAAAAAAAAQAAAG5tcDRhAAAAAAAAAAEAAAAAAAAAAAABABAAAAAAH0AAAAAAADZlc2RzAAAAAAOAgIAlAAIABICAgBdAFQAAAAAAu4AAAAFwBYCAgAUViFblAAaAgIABAgAAABRidHJ0AAAAAAAAu4AAAAFwAAAAGHN0dHMAAAAAAAAAAQAAAAkAAAQAAAAAKHN0c2MAAAAAAAAAAgAAAAEAAAABAAAAAQAAAAIAAAAIAAAAAQAAADhzdHN6AAAAAAAAAAAAAAAJAAAAFQAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAAGHN0Y28AAAAAAAAAAgAABawAAAiGAAAAGnNncGQBAAAAcm9sbAAAAAIAAAAB//8AAAAcc2JncAAAAAByb2xsAAAAAQAAAAkAAAABAAAAYnVkdGEAAABabWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAtaWxzdAAAACWpdG9vAAAAHWRhdGEAAAABAAAAAExhdmY2My4xNi4xMDAAAAAIZnJlZQAAAwJtZGF03gIATGF2YzYzLjI0LjEwMAAAAEAOAAACrQYF//+p3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NCByMzEwOCAzMWUxOWY5IC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyMyAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTEgcmVmPTMgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MzoweDExMyBtZT1oZXggc3VibWU9NyBwc3k9MSBwc3lfcmQ9MS4wMDowLjAwIG1peGVkX3JlZj0xIG1lX3JhbmdlPTE2IGNocm9tYV9tZT0xIHRyZWxsaXM9MSA4eDhkY3Q9MSBjcW09MCBkZWFkem9uZT0yMSwxMSBmYXN0X3Bza2lwPTEgY2hyb21hX3FwX29mZnNldD0tMiB0aHJlYWRzPTEgbG9va2FoZWFkX3RocmVhZHM9MSBzbGljZWRfdGhyZWFkcz0wIG5yPTAgZGVjaW1hdGU9MSBpbnRlcmxhY2VkPTAgYmx1cmF5X2NvbXBhdD0wIGNvbnN0cmFpbmVkX2ludHJhPTAgYmZyYW1lcz0zIGJfcHlyYW1pZD0yIGJfYWRhcHQ9MSBiX2JpYXM9MCBkaXJlY3Q9MSB3ZWlnaHRiPTEgb3Blbl9nb3A9MCB3ZWlnaHRwPTIga2V5aW50PTI1MCBrZXlpbnRfbWluPTEgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD00MCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjAwAIAAAAAQZYiEABX//vfJ78Cm69vfgQAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAH";
               document.body.appendChild(noSleepVideo);
             }
-            var p = noSleepVideo.play();
-            if (p && p.catch) p.catch(function () {});
+            if (noSleepVideo.paused) {
+              var p = noSleepVideo.play();
+              if (p && p.catch) p.catch(function () {});
+            }
           } catch (e) {}
         }
+        // Arm on the first gesture anywhere on the page (and re-arm on
+        // later gestures, which is when iOS allows the video to start),
+        // then keep retrying while the page is visible: a request refused
+        // once, or a lock released by the system, is retried instead of
+        // leaving the screen to sleep.
+        ["pointerdown", "touchend", "click", "keydown"].forEach(function (ev) {
+          document.addEventListener(ev, function () {
+            wakeArmed = true;
+            syncWakeLock();
+          }, { passive: true });
+        });
+        setInterval(syncWakeLock, 5000);
         // Shadow playback: while the page is visible and playing, the
         // direct element already plays the same track muted and in sync.
         // Leaving the browser then only unmutes it — no load, no seek and
