@@ -3,6 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Fullscreen visualizer on iPhone: Safari gives page elements no
+         true fullscreen and never hides the status bar in a normal tab.
+         These metas make the home-screen (standalone) launch run
+         edge-to-edge with the status bar translucent over the pure-black
+         visualizer, so clock/signal/battery blend into the black. -->
+    <meta name="theme-color" content="#000000" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Music Player" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
     <title>Music Player</title>
@@ -187,8 +197,13 @@
       /* ---------- Fullscreen visualizer ---------- */
       .viz-fs {
         position: fixed; inset: 0; z-index: 60; background: #000000;
+        height: 100dvh;
         display: flex;
       }
+      /* While the visualizer is fullscreen, paint the page itself pure
+         black too, so any area Safari still shows around the overlay
+         (status bar / toolbar zones) blends into the visualizer. */
+      html.viz-fs-open, html.viz-fs-open body { background: #000000; }
       /* Fullscreen shows the visualizer on pure black, plus one glass
          control set (rotate, exit, themes) that auto-hides together.
          Title, style-mode button, hint and frequency labels stay hidden. */
@@ -2467,6 +2482,7 @@ var ConvCodecs = (function () {
         function openVizFs() {
           if (fsOpen) return;
           fsOpen = true;
+          document.documentElement.classList.add("viz-fs-open");
           showFsUi();
           fsOverlay.classList.remove("hidden");
           document.body.style.overflow = "hidden";
@@ -2511,6 +2527,7 @@ var ConvCodecs = (function () {
         function closeVizFs() {
           if (!fsOpen) return;
           fsOpen = false;
+          document.documentElement.classList.remove("viz-fs-open");
           if (fsUiTimer) { clearTimeout(fsUiTimer); fsUiTimer = null; }
           fsOverlay.classList.remove("ui-hidden");
           if (fsRotated) setFsRotated(false);
