@@ -2661,6 +2661,7 @@ var ConvCodecs = (function () {
         function playAudio() {
           ensureGraph();
           primeInactiveDeck();
+          primeBgAudio();
           var p = audio.play();
           if (p && p.catch) p.catch(function () { updatePlayUI(); });
         }
@@ -2685,6 +2686,134 @@ var ConvCodecs = (function () {
             } else { other.pause(); }
           } catch (e) {}
         }
+
+        /* ---------------- Background playback + keep screen awake ----------------
+           The visualizer path above is untouched: while the page is visible
+           the decks play through the Web Audio graph exactly as before.
+           iOS suspends that graph when the page hides or the screen locks,
+           so at that moment playback hands over to a separate direct
+           <audio> element (no graph) at the same position, and hands back
+           when the page returns. While playing in the foreground a Wake
+           Lock keeps the screen from sleeping. */
+        var bgAudio = document.createElement("audio");
+        bgAudio.preload = "auto";
+        bgAudio.setAttribute("playsinline", "");
+        var bgMode = false, bgPrimed = false;
+        var wakeLock = null, noSleepVideo = null;
+
+        function syncWakeLock() {
+          var want = current >= 0 && !document.hidden &&
+            (!audio.paused || (fade && decks && !decks[fade.toDeck].el.paused));
+          if (!want) {
+            if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
+            if (noSleepVideo) noSleepVideo.pause();
+            return;
+          }
+          if (navigator.wakeLock && navigator.wakeLock.request) {
+            if (!wakeLock) {
+              navigator.wakeLock.request("screen").then(function (wl) {
+                wakeLock = wl;
+                wl.addEventListener("release", function () { if (wakeLock === wl) wakeLock = null; });
+              }, function () { startNoSleepVideo(); });
+            }
+          } else startNoSleepVideo();
+        }
+        function startNoSleepVideo() {
+          // Fallback where Wake Lock is unavailable: a tiny muted looping
+          // inline video keeps the display awake. Invisible, no UI change.
+          try {
+            if (!noSleepVideo) {
+              noSleepVideo = document.createElement("video");
+              noSleepVideo.muted = true;
+              noSleepVideo.loop = true;
+              noSleepVideo.setAttribute("playsinline", "");
+              noSleepVideo.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;";
+              noSleepVideo.src = "data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAV8bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAfQAAAH0AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAkF0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAH0AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAIAAAACAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAB9AAAAAAAABAAAAAAG5bWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAQABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABZG1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAASRzdGJsAAAAwHN0c2QAAAAAAAAAAQAAALBhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAIAAgBIAAAASAAAAAAAAAABFUxhdmM2My4yNC4xMDAgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAANmF2Y0MBZAAK/+EAGWdkAAqs2V+IiMBEAAADAAQAAAMACDxIllgBAAZo6+PLIsD9+PgAAAAAEHBhc3AAAAABAAAAAQAAABRidHJ0AAAAAAAAFigAAAAAAAAAGHN0dHMAAAAAAAAAAQAAAAEAAEAAAAAAHHN0c2MAAAAAAAAAAQAAAAEAAAABAAAAAQAAABRzdHN6AAAAAAAAAsUAAAABAAAAFHN0Y28AAAAAAAAAAQAABcEAAAJldHJhawAAAFx0a2hkAAAAAwAAAAAAAAAAAAAAAgAAAAAAAB9AAAAAAAAAAAAAAAABAQAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAJGVkdHMAAAAcZWxzdAAAAAAAAAABAAAfQAAABAAAAQAAAAAB3W1kaWEAAAAgbWRoZAAAAAAAAAAAAAAAAAAAH0AAACQAVcQAAAAAAC1oZGxyAAAAAAAAAABzb3VuAAAAAAAAAAAAAAAAU291bmRIYW5kbGVyAAAAAYhtaW5mAAAAEHNtaGQAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAUxzdGJsAAAAfnN0c2QAAAAAAAAAAQAAAG5tcDRhAAAAAAAAAAEAAAAAAAAAAAABABAAAAAAH0AAAAAAADZlc2RzAAAAAAOAgIAlAAIABICAgBdAFQAAAAAAu4AAAAFwBYCAgAUViFblAAaAgIABAgAAABRidHJ0AAAAAAAAu4AAAAFwAAAAGHN0dHMAAAAAAAAAAQAAAAkAAAQAAAAAKHN0c2MAAAAAAAAAAgAAAAEAAAABAAAAAQAAAAIAAAAIAAAAAQAAADhzdHN6AAAAAAAAAAAAAAAJAAAAFQAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAAGHN0Y28AAAAAAAAAAgAABawAAAiGAAAAGnNncGQBAAAAcm9sbAAAAAIAAAAB//8AAAAcc2JncAAAAAByb2xsAAAAAQAAAAkAAAABAAAAYnVkdGEAAABabWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAtaWxzdAAAACWpdG9vAAAAHWRhdGEAAAABAAAAAExhdmY2My4xNi4xMDAAAAAIZnJlZQAAAwJtZGF03gIATGF2YzYzLjI0LjEwMAAAAEAOAAACrQYF//+p3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NCByMzEwOCAzMWUxOWY5IC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyMyAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTEgcmVmPTMgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MzoweDExMyBtZT1oZXggc3VibWU9NyBwc3k9MSBwc3lfcmQ9MS4wMDowLjAwIG1peGVkX3JlZj0xIG1lX3JhbmdlPTE2IGNocm9tYV9tZT0xIHRyZWxsaXM9MSA4eDhkY3Q9MSBjcW09MCBkZWFkem9uZT0yMSwxMSBmYXN0X3Bza2lwPTEgY2hyb21hX3FwX29mZnNldD0tMiB0aHJlYWRzPTEgbG9va2FoZWFkX3RocmVhZHM9MSBzbGljZWRfdGhyZWFkcz0wIG5yPTAgZGVjaW1hdGU9MSBpbnRlcmxhY2VkPTAgYmx1cmF5X2NvbXBhdD0wIGNvbnN0cmFpbmVkX2ludHJhPTAgYmZyYW1lcz0zIGJfcHlyYW1pZD0yIGJfYWRhcHQ9MSBiX2JpYXM9MCBkaXJlY3Q9MSB3ZWlnaHRiPTEgb3Blbl9nb3A9MCB3ZWlnaHRwPTIga2V5aW50PTI1MCBrZXlpbnRfbWluPTEgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD00MCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjAwAIAAAAAQZYiEABX//vfJ78Cm69vfgQAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAH";
+              document.body.appendChild(noSleepVideo);
+            }
+            var p = noSleepVideo.play();
+            if (p && p.catch) p.catch(function () {});
+          } catch (e) {}
+        }
+        // Unlock the background element once from a gesture-driven play so
+        // iOS lets it start later, at the moment the page hides.
+        function primeBgAudio() {
+          if (bgPrimed || current < 0 || !tracks[current]) return;
+          bgPrimed = true;
+          try {
+            bgAudio.muted = true;
+            bgAudio.src = tracks[current].url;
+            var p = bgAudio.play();
+            var done = function () { bgAudio.pause(); bgAudio.muted = false; };
+            if (p && p.then) p.then(done, function () { bgAudio.muted = false; });
+            else done();
+          } catch (e) { bgAudio.muted = false; }
+        }
+        function enterBg() {
+          if (bgMode || current < 0 || !tracks[current]) return;
+          var wasPlaying = !audio.paused || (fade && decks && !decks[fade.toDeck].el.paused);
+          if (!wasPlaying) return;
+          if (fade) finishFade(true);
+          bgMode = true;
+          bgAudio.muted = false;
+          bgAudio.src = tracks[current].url;
+          bgAudio.playbackRate = playRate;
+          try { bgAudio.currentTime = audio.currentTime; } catch (e) {}
+          var p = bgAudio.play();
+          var handOver = function () { deckEls.forEach(function (el) { el.pause(); }); };
+          if (p && p.then) p.then(handOver, function () { bgMode = false; });
+          else handOver();
+          syncWakeLock();
+        }
+        function exitBg() {
+          if (!bgMode) { syncWakeLock(); return; }
+          bgMode = false;
+          var wasPlaying = !bgAudio.paused;
+          if (current >= 0 && tracks[current]) {
+            if (audio.src !== tracks[current].url) audio.src = tracks[current].url;
+            audio.playbackRate = playRate;
+            try { audio.currentTime = bgAudio.currentTime; } catch (e) {}
+          }
+          if (wasPlaying) {
+            ensureGraph();
+            var p = audio.play();
+            if (p && p.then) p.then(function () { bgAudio.pause(); }, function () {
+              // Main deck refused: keep the background element playing.
+              bgMode = true;
+              var q = bgAudio.play();
+              if (q && q.catch) q.catch(function () {});
+            });
+            else bgAudio.pause();
+          } else bgAudio.pause();
+          updatePlayUI();
+          syncWakeLock();
+        }
+        function bgAdvance(auto) {
+          if (!bgMode || current < 0) return;
+          if (auto && repeatMode === "one") {
+            bgAudio.currentTime = 0;
+            var p0 = bgAudio.play(); if (p0 && p0.catch) p0.catch(function () {});
+            return;
+          }
+          var n = computeNextIndex(auto);
+          if (n === -1) { bgAudio.pause(); try { bgAudio.currentTime = 0; } catch (e) {} return; }
+          current = n;
+          autoFadeTrackId = null;
+          audio.src = tracks[n].url;
+          audio.playbackRate = playRate;
+          bgAudio.src = tracks[n].url;
+          bgAudio.playbackRate = playRate;
+          var p = bgAudio.play();
+          if (p && p.catch) p.catch(function () {});
+          updateNowPlaying();
+          renderPlaylist();
+        }
+        bgAudio.addEventListener("ended", function () { bgAdvance(true); });
+        document.addEventListener("visibilitychange", function () {
+          if (document.hidden) enterBg(); else exitBg();
+        });
+        window.addEventListener("pagehide", enterBg);
+
 
         function togglePlay() {
           if (fade) { if (fade.paused) resumeFade(); else pauseFade(); return; }
@@ -2944,8 +3073,8 @@ var ConvCodecs = (function () {
         });
 
         function attachDeckEvents(el) {
-          el.addEventListener("play", function () { if (el === audio) updatePlayUI(); });
-          el.addEventListener("pause", function () { if (el === audio) updatePlayUI(); });
+          el.addEventListener("play", function () { if (el === audio) { updatePlayUI(); syncWakeLock(); } });
+          el.addEventListener("pause", function () { if (el === audio) { updatePlayUI(); syncWakeLock(); } });
           el.addEventListener("ended", function () {
             if (el !== audio || fade) return;
             next(true);
@@ -3056,12 +3185,28 @@ var ConvCodecs = (function () {
         // Media Session handlers (lock-screen controls)
         if ("mediaSession" in navigator) {
           try {
-            navigator.mediaSession.setActionHandler("play", function () { playAudio(); });
-            navigator.mediaSession.setActionHandler("pause", function () { audio.pause(); });
-            navigator.mediaSession.setActionHandler("nexttrack", function () { next(false); });
-            navigator.mediaSession.setActionHandler("previoustrack", function () { prev(); });
+            navigator.mediaSession.setActionHandler("play", function () {
+              if (bgMode) { var p = bgAudio.play(); if (p && p.catch) p.catch(function () {}); }
+              else playAudio();
+            });
+            navigator.mediaSession.setActionHandler("pause", function () {
+              if (bgMode) bgAudio.pause(); else audio.pause();
+            });
+            navigator.mediaSession.setActionHandler("nexttrack", function () {
+              if (bgMode) bgAdvance(false); else next(false);
+            });
+            navigator.mediaSession.setActionHandler("previoustrack", function () {
+              if (bgMode) {
+                if (bgAudio.currentTime > 3) bgAudio.currentTime = 0;
+                else { current = current - 1 < 0 ? tracks.length - 1 : current - 1;
+                  audio.src = tracks[current].url; bgAudio.src = tracks[current].url;
+                  bgAudio.playbackRate = playRate;
+                  var p = bgAudio.play(); if (p && p.catch) p.catch(function () {});
+                  updateNowPlaying(); renderPlaylist(); }
+              } else prev();
+            });
             navigator.mediaSession.setActionHandler("seekto", function (d) {
-              if (d.seekTime != null) audio.currentTime = d.seekTime;
+              if (d.seekTime != null) { if (bgMode) bgAudio.currentTime = d.seekTime; else audio.currentTime = d.seekTime; }
             });
           } catch (e) {}
         }
@@ -3395,6 +3540,7 @@ var ConvCodecs = (function () {
             chip.addEventListener("click", function () {
               playRate = v;
               deckEls.forEach(function (el) { el.playbackRate = v; });
+              bgAudio.playbackRate = v;
               document.getElementById("speedVal").textContent = v + "x";
               Array.prototype.forEach.call(box.children, function (c) {
                 c.classList.toggle("active", Number(c.dataset.speed) === v);
@@ -3417,6 +3563,7 @@ var ConvCodecs = (function () {
               clearInterval(sleepTimerId); sleepTimerId = null;
               if (fade) finishFade(true);
               audio.pause();
+              bgAudio.pause();
               deckEls.forEach(function (el) { if (el !== audio) el.pause(); });
               val.textContent = "";
               Array.prototype.forEach.call(chipBox.children, function (c) {
