@@ -1775,7 +1775,15 @@ var ConvCodecs = (function () {
            shows the frame matching audio.currentTime, so it follows
            the actual rhythm, seeks and track changes. Analysis runs
            in the background and never delays playback. */
-        var VIZ_FFT = 2048, VIZ_HOP_SEC = 1 / 24;
+        // Calibrated to reproduce the original AnalyserNode visualizer
+        // exactly: fftSize 4096, Blackman window, magnitude / fftSize,
+        // smoothingTimeConstant 0.55, minDecibels -85, maxDecibels -25,
+        // then the same byte-domain band average (0.85 avg + 0.15 peak)
+        // and shaping in offlineBandTargets/drawViz. The analyser
+        // smooths once per animation frame (~60fps); frames here are
+        // 24fps, so the equivalent per-frame tau is 0.55^(60/24).
+        var VIZ_FFT = 4096, VIZ_HOP_SEC = 1 / 24;
+        var VIZ_TAU = Math.pow(0.55, 60 * VIZ_HOP_SEC);
         var vizQueue = [], vizWorking = false;
         var vizNoteEl = document.getElementById("vizNote");
         function syncVizNote() {
@@ -1855,8 +1863,16 @@ var ConvCodecs = (function () {
           for (var e = 0; e <= BANDS; e++) edges.push(FMIN * Math.pow(ratio, e));
           var binHz = sampleRate / VIZ_FFT;
           var win = new Float32Array(VIZ_FFT);
-          for (var w = 0; w < VIZ_FFT; w++) win[w] = 0.5 - 0.5 * Math.cos(2 * Math.PI * w / (VIZ_FFT - 1));
+          // Blackman window, the one AnalyserNode applies internally.
+          for (var w = 0; w < VIZ_FFT; w++) {
+            var a = 2 * Math.PI * w / (VIZ_FFT - 1);
+            win[w] = 0.42 - 0.5 * Math.cos(a) + 0.08 * Math.cos(2 * a);
+          }
           var re = new Float32Array(VIZ_FFT), im = new Float32Array(VIZ_FFT);
+          // Smoothed magnitudes, carried across chunked step() calls
+          // exactly like the analyser carries them across frames.
+          var prevMag = new Float32Array(VIZ_FFT / 2);
+          var byteData = new Float32Array(VIZ_FFT / 2);
           var state = { frame: 0 };
           function step(maxFrames) {
             var endFrame = Math.min(frameCount, state.frame + maxFrames);
@@ -1869,20 +1885,25 @@ var ConvCodecs = (function () {
                 im[i] = 0;
               }
               fftInPlace(re, im);
+              // Per-bin byte values exactly as getByteFrequencyData
+              // produces them: magnitude / fftSize, temporal smoothing,
+              // then the -85..-25 dB window mapped to 0..1.
+              for (var bi2 = 0; bi2 < VIZ_FFT / 2; bi2++) {
+                var mag2 = Math.sqrt(re[bi2] * re[bi2] + im[bi2] * im[bi2]) / VIZ_FFT;
+                mag2 = VIZ_TAU * prevMag[bi2] + (1 - VIZ_TAU) * mag2;
+                prevMag[bi2] = mag2;
+                var db2 = 20 * Math.log10(Math.max(mag2, 1e-12));
+                byteData[bi2] = Math.max(0, Math.min(1, (db2 + 85) / 60));
+              }
               for (var b = 0; b < BANDS; b++) {
                 var sBin = Math.max(1, Math.floor(edges[b] / binHz));
                 var eBin = Math.max(sBin + 1, Math.ceil(edges[b + 1] / binHz));
                 var sum = 0, peak = 0, n = 0;
                 for (var bi = sBin; bi < eBin && bi < VIZ_FFT / 2; bi++) {
-                  var mag = Math.sqrt(re[bi] * re[bi] + im[bi] * im[bi]) / (VIZ_FFT / 4);
-                  sum += mag; if (mag > peak) peak = mag; n++;
+                  sum += byteData[bi]; if (byteData[bi] > peak) peak = byteData[bi]; n++;
                 }
-                var lvl = n ? (sum / n) * 0.85 + peak * 0.15 : 0;
-                // dB window a little wider at the top than the desktop
-                // analyser (-88..-10 dB) so loud bass keeps dancing
-                // instead of pinning flat against the ceiling.
-                var db = 20 * Math.log10(Math.max(lvl, 1e-9));
-                var v = Math.max(0, Math.min(1, (db + 88) / 78));
+                // Same byte-domain aggregation as the original drawViz.
+                var v = n ? (sum / n) * 0.85 + peak * 0.15 : 0;
                 out[state.frame * BANDS + b] = Math.round(v * 255);
               }
             }
@@ -1914,7 +1935,7 @@ var ConvCodecs = (function () {
               mono = null;
               (function chunk() {
                 if (tracks.indexOf(tr) === -1) { resolve(); return; }
-                if (spec.step(96)) {
+                if (spec.step(48)) {
                   tr.vizFrames = spec.frames;
                   tr.vizFrameCount = spec.frameCount;
                   tr.vizHopSec = spec.hopSec;
