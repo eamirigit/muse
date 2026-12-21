@@ -29,7 +29,7 @@
         --accent-shadow: 0 8px 20px rgba(0, 122, 255, .35);
         --fab-shadow: 0 10px 24px rgba(0, 122, 255, .35);
         --go-shadow: 0 6px 16px rgba(0, 122, 255, .30);
-        --viz-bg: #17140f;
+        --viz-bg: #000000;
         --shadow: 0 4px 24px rgba(0, 0, 0, .06);
         --radius: 24px;
         --bad: #ff3b30;
@@ -49,7 +49,7 @@
         --accent-shadow: 0 8px 20px rgba(10, 132, 255, .40);
         --fab-shadow: 0 10px 24px rgba(10, 132, 255, .40);
         --go-shadow: 0 6px 16px rgba(10, 132, 255, .35);
-        --viz-bg: #101013;
+        --viz-bg: #000000;
         --shadow: 0 4px 24px rgba(0, 0, 0, .45);
         --radius: 24px;
         --bad: #ff453a;
@@ -70,7 +70,7 @@
         --accent-shadow: 0 8px 20px rgba(0, 122, 255, .35);
         --fab-shadow: 0 10px 24px rgba(0, 122, 255, .35);
         --go-shadow: 0 6px 16px rgba(0, 122, 255, .30);
-        --viz-bg: #17140f;
+        --viz-bg: #000000;
         --shadow: 0 4px 24px rgba(0, 0, 0, .06);
         --radius: 24px;
         --bad: #ff3b30;
@@ -89,7 +89,7 @@
         --accent-shadow: 0 8px 20px rgba(10, 132, 255, .40);
         --fab-shadow: 0 10px 24px rgba(10, 132, 255, .40);
         --go-shadow: 0 6px 16px rgba(10, 132, 255, .35);
-        --viz-bg: #101013;
+        --viz-bg: #000000;
         --shadow: 0 4px 24px rgba(0, 0, 0, .45);
         --radius: 24px;
         --bad: #ff453a;
@@ -186,8 +186,15 @@
 
       /* ---------- Fullscreen visualizer ---------- */
       .viz-fs {
-        position: fixed; inset: 0; z-index: 60; background: var(--viz-bg);
+        position: fixed; inset: 0; z-index: 60; background: #000000;
         display: flex;
+      }
+      /* Fullscreen shows only the visualizer itself: no title, mode or
+         rotate buttons, hint, frequency labels or themes. The elements
+         stay in the DOM (their JS wiring is untouched), just hidden. */
+      .viz-fs .viz-fs-head .t, .viz-fs .viz-fs-actions .viz-fs-rotate,
+      .viz-fs .rotate-hint, .viz-fs .freq-labels, .viz-fs .theme-wrap {
+        display: none !important;
       }
       /* The rotation is applied to this inner wrapper, not to .viz-fs
          itself: where the overlay enters the browser's true fullscreen,
@@ -196,7 +203,7 @@
       .viz-fs-inner {
         flex: 1 1 auto; min-width: 0; position: relative;
         display: flex; flex-direction: column;
-        padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+        padding: 0;
         transition: transform .35s ease;
       }
       /* Manual 90° rotation: for webviews (like the Muse app) that lock the
@@ -211,7 +218,17 @@
       }
       @media (prefers-reduced-motion: reduce) { .viz-fs-inner { transition: none; } }
       .viz-fs.rotated .rotate-hint { display: none; }
-      .viz-fs-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 2px 8px; color: #cdc7bb; }
+      .viz-fs-head {
+        position: absolute; z-index: 2;
+        top: max(12px, env(safe-area-inset-top));
+        right: max(12px, env(safe-area-inset-right));
+        display: flex; align-items: center; justify-content: flex-end; color: #cdc7bb;
+        transition: opacity .45s ease;
+      }
+      /* Exit button auto-hides a few seconds after entering fullscreen;
+         a tap anywhere brings it back. While hidden it neither shows
+         nor intercepts touches. */
+      .viz-fs.ui-hidden .viz-fs-head { opacity: 0; pointer-events: none; }
       .viz-fs-head .t { font-size: .92rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .viz-fs-close {
         flex: 0 0 auto; appearance: none; border: 1px solid #ffffff2a; background: rgba(255,255,255,.08);
@@ -1958,7 +1975,7 @@ var ConvCodecs = (function () {
         function paintFlowViz(g, w, h) {
           var midY = h / 2;
           var maxAmp = h * 0.44;
-          g.fillStyle = "#04050c";
+          g.fillStyle = "#000000";
           g.fillRect(0, 0, w, h);
 
           var N = 96;
@@ -2053,7 +2070,7 @@ var ConvCodecs = (function () {
         function paintPulseViz(g, w, h) {
           var midY = h / 2;
           var maxHalf = h * 0.33;
-          g.fillStyle = "#04050c";
+          g.fillStyle = "#000000";
           g.fillRect(0, 0, w, h);
 
           var COLS = 84, N = 96;
@@ -2159,7 +2176,7 @@ var ConvCodecs = (function () {
         // settle into a slow, dreamy sway along the center line.
         function paintAuroraViz(g, w, h) {
           var midY = h / 2;
-          g.fillStyle = "#04050c";
+          g.fillStyle = "#000000";
           g.fillRect(0, 0, w, h);
           var N = 90, RIB = 5;
           // Each ribbon feeds on the average energy of its own slice
@@ -2410,9 +2427,19 @@ var ConvCodecs = (function () {
           vizFsTrack.textContent = current >= 0 && tracks[current] ? tracks[current].name : "Frequency Visualizer";
         }
 
+        var fsUiTimer = null;
+        function showFsUi() {
+          fsOverlay.classList.remove("ui-hidden");
+          if (fsUiTimer) clearTimeout(fsUiTimer);
+          fsUiTimer = setTimeout(function () {
+            if (fsOpen) fsOverlay.classList.add("ui-hidden");
+          }, 3000);
+        }
+
         function openVizFs() {
           if (fsOpen) return;
           fsOpen = true;
+          showFsUi();
           fsOverlay.classList.remove("hidden");
           document.body.style.overflow = "hidden";
           syncFsTrack();
@@ -2456,6 +2483,8 @@ var ConvCodecs = (function () {
         function closeVizFs() {
           if (!fsOpen) return;
           fsOpen = false;
+          if (fsUiTimer) { clearTimeout(fsUiTimer); fsUiTimer = null; }
+          fsOverlay.classList.remove("ui-hidden");
           if (fsRotated) setFsRotated(false);
           fsOverlay.classList.add("hidden");
           document.body.style.overflow = "";
@@ -2469,6 +2498,15 @@ var ConvCodecs = (function () {
 
         document.getElementById("vizFsBtn").addEventListener("click", openVizFs);
         document.getElementById("vizFsClose").addEventListener("click", closeVizFs);
+        // One tap anywhere in fullscreen only brings the exit button
+        // back (and restarts its auto-hide); it never exits by itself.
+        // While hidden the button has pointer-events:none, so that tap
+        // cannot land on it.
+        fsOverlay.addEventListener("pointerdown", function (e) {
+          if (!fsOpen) return;
+          if (e.target.closest && e.target.closest("#vizFsClose")) return;
+          showFsUi();
+        });
         fsRotateBtn.addEventListener("click", function () { setFsRotated(!fsRotated); });
         document.addEventListener("fullscreenchange", function () {
           if (fsOpen && !document.fullscreenElement) closeVizFs();
