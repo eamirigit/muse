@@ -518,7 +518,7 @@
       .search-wrap svg { width: 17px; height: 17px; fill: var(--ink-soft); flex: 0 0 auto; }
       .search-wrap input {
         flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink);
-        font-family: inherit; font-size: .9rem; height: 40px; outline: none; -webkit-appearance: none; appearance: none;
+        font-family: inherit; font-size: 16px; height: 40px; outline: none; -webkit-appearance: none; appearance: none;
       }
       .tabs { display: flex; background: var(--panel-2); border-radius: 999px; padding: 3px; }
       .tab {
@@ -2681,6 +2681,7 @@ var ConvCodecs = (function () {
         function removeTrack(i) {
           if (fade) finishFade(true);
           var wasCurrent = i === current;
+          var wasPlaying = wasCurrent && !audio.paused;
           URL.revokeObjectURL(tracks[i].url);
           if (tracks[i].cover) URL.revokeObjectURL(tracks[i].cover);
           tracks.splice(i, 1);
@@ -2688,7 +2689,8 @@ var ConvCodecs = (function () {
             audio.pause(); audio.removeAttribute("src"); audio.load();
             current = -1;
             updateNowPlaying();
-            if (tracks.length) { selectTrack(Math.min(i, tracks.length - 1), true); }
+            if (tracks.length) { selectTrack(Math.min(i, tracks.length - 1), wasPlaying); }
+            else { tCur.textContent = fmtTime(0); tDur.textContent = fmtTime(0); seek.value = 0; paintRange(seek, 0); }
           } else if (i < current) current--;
           renderPlaylist();
           updatePlayUI();
@@ -2706,6 +2708,8 @@ var ConvCodecs = (function () {
             });
           }
           bandVals.fill(0); bandPeaks.fill(0);
+          tCur.textContent = fmtTime(0); tDur.textContent = fmtTime(0); seek.value = 0; paintRange(seek, 0);
+          if ("mediaSession" in navigator) { try { navigator.mediaSession.metadata = null; } catch (e) {} }
           renderPlaylist(); updateNowPlaying(); updatePlayUI();
         }
 
@@ -2775,6 +2779,7 @@ var ConvCodecs = (function () {
         function computeNextIndex(auto) {
           if (!tracks.length) return -1;
           if (shuffle && tracks.length > 1) {
+            if (auto && repeatMode === "off" && current >= tracks.length - 1) return -1;
             var n;
             do { n = Math.floor(Math.random() * tracks.length); } while (n === current);
             return n;
@@ -3042,6 +3047,13 @@ var ConvCodecs = (function () {
         function attachDeckEvents(el) {
           el.addEventListener("play", function () { if (el === audio) updatePlayUI(); });
           el.addEventListener("pause", function () { if (el === audio) updatePlayUI(); });
+          el.addEventListener("error", function () {
+            if (el !== audio || current < 0 || !el.getAttribute("src")) return;
+            nowStatus.textContent = "This file could not be played on this device";
+            var n = computeNextIndex(true);
+            if (n >= 0 && n !== current) setTimeout(function () { selectTrack(n, true); }, 600);
+            else updatePlayUI();
+          });
           el.addEventListener("ended", function () {
             if (el !== audio || fade) return;
             next(true);
@@ -3144,7 +3156,7 @@ var ConvCodecs = (function () {
 
         // keyboard shortcuts
         document.addEventListener("keydown", function (e) {
-          if (e.target && (e.target.tagName === "INPUT" && e.target.type !== "range")) return;
+          if (e.target && e.target.tagName === "INPUT") return;
           if (e.code === "Space" && e.target === document.body) { e.preventDefault(); togglePlay(); }
           else if (e.code === "ArrowLeft") { audio.currentTime = Math.max(0, audio.currentTime - 5); }
           else if (e.code === "ArrowRight") { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5); }
@@ -3153,8 +3165,8 @@ var ConvCodecs = (function () {
         // Media Session handlers (lock-screen controls)
         if ("mediaSession" in navigator) {
           try {
-            navigator.mediaSession.setActionHandler("play", function () { playAudio(); });
-            navigator.mediaSession.setActionHandler("pause", function () { audio.pause(); });
+            navigator.mediaSession.setActionHandler("play", function () { if (fade && fade.paused) resumeFade(); else playAudio(); });
+            navigator.mediaSession.setActionHandler("pause", function () { if (fade && !fade.paused) pauseFade(); else audio.pause(); });
             navigator.mediaSession.setActionHandler("nexttrack", function () { next(false); });
             navigator.mediaSession.setActionHandler("previoustrack", function () { prev(); });
             navigator.mediaSession.setActionHandler("seekto", function (d) {
