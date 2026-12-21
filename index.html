@@ -4,14 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <link rel="icon" href="icon.svg" type="image/svg+xml" />
-    <link rel="manifest" href="manifest.json" />
-    <meta name="theme-color" content="#007aff" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="Music Player" />
-    <link rel="apple-touch-icon" href="icon.svg" />
+    <link rel="icon" href="data:," />
     <title>Music Player</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -370,26 +363,6 @@
       .empty .big { font-size: 1.05rem; font-weight: 700; color: var(--ink); margin-bottom: 6px; }
       .empty p { margin: 4px 0 16px; font-size: .88rem; line-height: 1.9; }
       .hint { text-align: center; color: var(--ink-soft); font-size: .78rem; line-height: 1.9; padding: 0 10px; }
-      /* Queue, drag reorder, install hint, toast */
-      .track .drag-handle { flex:0 0 auto; width:30px; height:38px; display:grid; place-items:center; color:var(--ink-soft); cursor:grab; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
-      .track .drag-handle svg { width:18px; height:18px; fill:currentColor; pointer-events:none; }
-      .track.dragging { position:relative; z-index:5; border-color:var(--accent); box-shadow:0 10px 28px rgba(0,0,0,.22); opacity:.96; }
-      .track .q-btn { flex:0 0 auto; appearance:none; border:0; background:transparent; color:var(--ink-soft); width:32px; height:32px; border-radius:50%; display:grid; place-items:center; cursor:pointer; }
-      .track .q-btn:hover, .track .q-btn.queued { background:var(--accent-soft); color:var(--accent); }
-      .track .q-btn svg { width:17px; height:17px; fill:currentColor; pointer-events:none; }
-      .queue-box { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:10px 12px; margin:0 0 10px; }
-      .queue-head { display:flex; align-items:center; justify-content:space-between; gap:10px; font-weight:700; font-size:.9rem; }
-      .queue-list { list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:6px; }
-      .queue-item { display:flex; align-items:center; gap:8px; font-size:.88rem; background:var(--panel-2); border-radius:10px; padding:7px 10px; }
-      .queue-item .qn { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-      .queue-item .qpos { color:var(--accent); font-weight:800; font-size:.78rem; }
-      .queue-item button { appearance:none; border:0; background:transparent; color:var(--ink-soft); width:26px; height:26px; border-radius:50%; display:grid; place-items:center; cursor:pointer; }
-      .queue-item button svg { width:13px; height:13px; fill:currentColor; pointer-events:none; }
-      .install-hint { background:var(--accent-soft); border:1px solid var(--line); border-radius:14px; padding:11px 14px; margin:0 0 10px; font-size:.86rem; line-height:1.8; display:flex; gap:10px; align-items:flex-start; }
-      .install-hint .grow { flex:1; }
-      .install-hint button { appearance:none; border:0; background:transparent; color:var(--ink-soft); font-size:1rem; cursor:pointer; padding:2px 6px; }
-      .toast { position:fixed; left:50%; bottom:calc(22px + env(safe-area-inset-bottom)); transform:translate(-50%,16px); background:rgba(28,28,30,.92); color:#fff; border-radius:999px; padding:10px 18px; font-size:.86rem; z-index:200; opacity:0; pointer-events:none; transition:opacity .25s, transform .25s; max-width:88vw; text-align:center; }
-      .toast.show { opacity:1; transform:translate(-50%,0); }
       /* ---------- Cover art & now-playing extras ---------- */
       .cover {
         flex: 0 0 auto; width: 84px; height: 84px; border-radius: 16px; overflow: hidden;
@@ -829,13 +802,8 @@
           <div class="big">Your library is empty</div>
           <p>Tap the + button at the top to pick your music files (MP3, M4A, WAV, …) from your iPhone.<br />On a computer, you can also drag and drop files here.</p>
         </div>
-        <div class="install-hint hidden" id="installHint"><span class="grow">📱 <b>Install on your iPhone:</b> tap <b>Share</b> in Safari, then <b>Add to Home Screen</b>. The player then opens like an app and works offline.</span><button id="installHintClose" aria-label="Dismiss install hint">✕</button></div>
-        <div class="queue-box hidden" id="queueBox">
-          <div class="queue-head"><span>Up next <span class="count" id="queueCount"></span></span><button class="clear-btn" id="queueClear">Clear queue</button></div>
-          <ul class="queue-list" id="queueList"></ul>
-        </div>
         <ul class="playlist" id="playlist"></ul>
-        <p class="hint">Your library is saved on this device only — nothing is sent anywhere. Reopen the page and your tracks, order and place in the song come back. Drag the ≡ handle to reorder; tap the list icon to play a track next.</p>
+        <p class="hint">Files play only on this device, in this page — nothing is sent anywhere. Closing the page clears the playlist.</p>
       </section>
     </div>
 
@@ -899,7 +867,6 @@
       </div>
     </div>
 
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <input type="file" id="fileInput" accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg,.aac,.opus" multiple class="hidden" />
     <input type="file" id="convFileInput" accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg,.aac,.opus" multiple class="hidden" />
     <audio id="audio" preload="metadata"></audio>
@@ -1637,11 +1604,7 @@ var ConvCodecs = (function () {
         var fsOpen = false;
         var fsRotated = false;
 
-        var tracks = [];       // {id, sid, name, url, duration, ...}
-        var playQueue = [];    // sids queued to play next, in order
-        var pendingSeek = null; // restored position, applied on loadedmetadata
-        var restoring = true;   // until the saved library has been loaded
-        var restorePromise = null;
+        var tracks = [];       // {id, name, url, duration}
         var current = -1;
         var shuffle = false;
         var repeatMode = "off"; // off | all | one
@@ -2615,277 +2578,6 @@ var ConvCodecs = (function () {
           return true;
         }
 
-
-        /* ---------------- Persistence (IndexedDB library) ----------------
-           Audio blobs live in IndexedDB on this device; order, queue,
-           current track, position and settings live in a meta record.
-           Nothing leaves the phone. */
-        var toastEl = document.getElementById("toast"), toastTimer = null;
-        function toast(msg) {
-          if (!toastEl) return;
-          toastEl.textContent = msg;
-          toastEl.classList.add("show");
-          if (toastTimer) clearTimeout(toastTimer);
-          toastTimer = setTimeout(function () { toastEl.classList.remove("show"); }, 3400);
-        }
-        function newSid() {
-          return "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
-        }
-        var idbPromise = null;
-        function idb() {
-          if (idbPromise) return idbPromise;
-          idbPromise = new Promise(function (resolve, reject) {
-            if (!window.indexedDB) { reject(new Error("no idb")); return; }
-            var req = indexedDB.open("musicplayer-db", 1);
-            req.onupgradeneeded = function () {
-              var db = req.result;
-              if (!db.objectStoreNames.contains("tracks")) db.createObjectStore("tracks", { keyPath: "sid" });
-              if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta", { keyPath: "key" });
-            };
-            req.onsuccess = function () { resolve(req.result); };
-            req.onerror = function () { reject(req.error); };
-          });
-          return idbPromise;
-        }
-        function idbTx(store, mode, fn) {
-          return idb().then(function (db) {
-            return new Promise(function (resolve, reject) {
-              var tx = db.transaction(store, mode);
-              var req = fn(tx.objectStore(store));
-              tx.oncomplete = function () { resolve(req ? req.result : undefined); };
-              tx.onerror = function () { reject(tx.error); };
-              tx.onabort = function () { reject(tx.error || new Error("aborted")); };
-            });
-          });
-        }
-        function persistTrack(tr) {
-          if (!tr || !tr.sid || !tr.file || tr.removed) return Promise.resolve(false);
-          var rec = {
-            sid: tr.sid, blob: tr.file, name: tr.name, artist: tr.artist || "",
-            duration: tr.duration || null, size: tr.size || (tr.file && tr.file.size) || 0,
-            format: tr.format || "", fav: !!tr.fav, lyrics: tr.lyrics || "",
-            coverBlob: tr.coverBlob || null, fileName: tr.fileName || ""
-          };
-          return idbTx("tracks", "readwrite", function (st) { return st.put(rec); })
-            .then(function () { tr.saved = true; return true; })
-            .catch(function (e) {
-              tr.saved = false;
-              if (e && (e.name === "QuotaExceededError" || /quota/i.test(String(e.message || e))))
-                toast("Storage is full — “" + tr.name + "” plays now but was not saved");
-              return false;
-            });
-        }
-        function unpersistTrack(sid) {
-          if (!sid) return;
-          idbTx("tracks", "readwrite", function (st) { return st.delete(sid); }).catch(function () {});
-        }
-        var saveStateTimer = null;
-        function saveState() {
-          if (restoring) return;
-          if (saveStateTimer) clearTimeout(saveStateTimer);
-          saveStateTimer = setTimeout(saveStateNow, 350);
-        }
-        function saveStateNow() {
-          if (restoring) return;
-          var state = {
-            key: "state",
-            order: tracks.filter(function (t) { return t.saved; }).map(function (t) { return t.sid; }),
-            queue: playQueue.slice(),
-            currentSid: current >= 0 && tracks[current] ? tracks[current].sid : null,
-            position: current >= 0 && isFinite(audio.currentTime) ? audio.currentTime : 0,
-            settings: {
-              shuffle: shuffle, repeatMode: repeatMode, playRate: playRate,
-              volume: Math.round(volumeLevel * 100), crossfadeSec: crossfadeSec,
-              vizModeIdx: vizModeIdx, vizTheme: vizTheme, coverColorsAuto: coverColorsAuto,
-              eqDb: eqDb.slice()
-            }
-          };
-          idbTx("meta", "readwrite", function (st) { return st.put(state); }).catch(function () {});
-        }
-        function applySettings(st) {
-          if (!st) return;
-          try {
-            if (typeof st.shuffle === "boolean") {
-              shuffle = st.shuffle;
-              shuffleBtn.classList.toggle("active", shuffle);
-              shuffleBtn.setAttribute("aria-pressed", String(shuffle));
-            }
-            if (st.repeatMode === "off" || st.repeatMode === "all" || st.repeatMode === "one") {
-              repeatMode = st.repeatMode;
-              repeatBtn.classList.toggle("active", repeatMode !== "off");
-              repeatBtn.setAttribute("aria-pressed", String(repeatMode !== "off"));
-              repeatIcon.classList.toggle("hidden", repeatMode === "one");
-              repeatOneIcon.classList.toggle("hidden", repeatMode !== "one");
-              repeatBtn.title = repeatMode === "off" ? "Repeat: off" : repeatMode === "all" ? "Repeat: all" : "Repeat: one";
-            }
-            if (st.playRate) {
-              playRate = st.playRate;
-              deckEls.forEach(function (el) { el.playbackRate = playRate; });
-              document.getElementById("speedVal").textContent = playRate + "x";
-              Array.prototype.forEach.call(document.getElementById("speedChips").children, function (c) {
-                c.classList.toggle("active", Number(c.dataset.speed) === playRate);
-              });
-            }
-            if (st.volume != null) { vol.value = st.volume; setVol(Number(st.volume)); }
-            if (st.crossfadeSec != null) { xfade.value = st.crossfadeSec; setXfade(Number(st.crossfadeSec)); }
-            if (st.vizModeIdx != null && VIZ_MODES[st.vizModeIdx]) {
-              vizModeIdx = st.vizModeIdx; vizMode = VIZ_MODES[vizModeIdx].id; syncVizModeLabels();
-            }
-            if (st.vizTheme) vizTheme = st.vizTheme;
-            if (typeof st.coverColorsAuto === "boolean") coverColorsAuto = st.coverColorsAuto;
-            if (typeof syncThemeChips === "function") syncThemeChips();
-            if (st.eqDb && st.eqDb.length === 5 && typeof setEq === "function") setEq(st.eqDb.slice(), null);
-          } catch (e) {}
-        }
-        function restoreLibrary() {
-          return Promise.all([
-            idbTx("tracks", "readonly", function (st) { return st.getAll(); }),
-            idbTx("meta", "readonly", function (st) { return st.get("state"); })
-          ]).then(function (res) {
-            var recs = res[0] || [], state = res[1] || {};
-            var bySid = {};
-            recs.forEach(function (r) { bySid[r.sid] = r; });
-            var ordered = [];
-            (state.order || []).forEach(function (sid) { if (bySid[sid]) { ordered.push(bySid[sid]); delete bySid[sid]; } });
-            Object.keys(bySid).forEach(function (sid) { ordered.push(bySid[sid]); });
-            ordered.forEach(function (r) {
-              if (!r.blob) return;
-              var tr = {
-                id: idSeq++, sid: r.sid, name: r.name || prettyName(r.fileName || "Track"),
-                artist: r.artist || "", url: URL.createObjectURL(r.blob),
-                duration: r.duration || null, file: r.blob, fileName: r.fileName || "",
-                size: r.size || r.blob.size, format: r.format || "", fav: !!r.fav,
-                cover: r.coverBlob ? URL.createObjectURL(r.coverBlob) : null,
-                coverBlob: r.coverBlob || null, lyrics: r.lyrics || "", saved: true
-              };
-              tracks.push(tr);
-            });
-            playQueue = (state.queue || []).filter(function (sid) {
-              return tracks.some(function (t) { return t.sid === sid; });
-            });
-            restoring = false;
-            applySettings(state.settings);
-            renderPlaylist(); renderQueue();
-            var ci = -1;
-            if (state.currentSid) {
-              for (var i = 0; i < tracks.length; i++) if (tracks[i].sid === state.currentSid) { ci = i; break; }
-            }
-            if (ci >= 0) {
-              selectTrack(ci, false); // restored paused; user presses play
-              if (state.position && state.position > 2) pendingSeek = state.position;
-            } else if (tracks.length) {
-              selectTrack(0, false);
-            }
-            if (tracks.length) toast("Library restored — " + tracks.length + (tracks.length === 1 ? " track" : " tracks"));
-          }).catch(function () { restoring = false; });
-        }
-        // Keep position/settings fresh without hammering storage.
-        setInterval(function () { if (!restoring && current >= 0 && !audio.paused) saveStateNow(); }, 5000);
-        document.addEventListener("visibilitychange", function () { if (document.hidden) saveStateNow(); });
-        window.addEventListener("pagehide", function () { saveStateNow(); });
-
-        /* ---------------- Play-next queue ---------------- */
-        function queueIndexOfSid(sid) {
-          for (var i = 0; i < tracks.length; i++) if (tracks[i].sid === sid) return i;
-          return -1;
-        }
-        function addToQueue(i) {
-          var tr = tracks[i]; if (!tr) return;
-          playQueue.push(tr.sid);
-          renderQueue(); renderPlaylist(); saveState();
-          toast("Playing next: " + tr.name);
-        }
-        function renderQueue() {
-          var box = document.getElementById("queueBox");
-          var list = document.getElementById("queueList");
-          if (!box || !list) return;
-          playQueue = playQueue.filter(function (sid) { return queueIndexOfSid(sid) >= 0; });
-          box.classList.toggle("hidden", playQueue.length === 0);
-          document.getElementById("queueCount").textContent =
-            playQueue.length ? "(" + playQueue.length + ")" : "";
-          list.innerHTML = "";
-          playQueue.forEach(function (sid, qi) {
-            var tr = tracks[queueIndexOfSid(sid)];
-            var li = document.createElement("li");
-            li.className = "queue-item";
-            var pos = document.createElement("span"); pos.className = "qpos"; pos.textContent = qi + 1;
-            var nm = document.createElement("span"); nm.className = "qn"; nm.textContent = tr.name;
-            var rm = document.createElement("button");
-            rm.title = "Remove from queue"; rm.setAttribute("aria-label", "Remove " + tr.name + " from queue");
-            rm.innerHTML = '<svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg>';
-            rm.addEventListener("click", function () {
-              playQueue.splice(qi, 1); renderQueue(); renderPlaylist(); saveState();
-            });
-            li.appendChild(pos); li.appendChild(nm); li.appendChild(rm);
-            list.appendChild(li);
-          });
-        }
-        document.getElementById("queueClear").addEventListener("click", function () {
-          playQueue = []; renderQueue(); renderPlaylist(); saveState();
-        });
-
-        /* ---------------- Drag reorder (handle, touch friendly) ---------------- */
-        var suppressRowClick = false;
-        function attachDragHandle(handle, li) {
-          handle.addEventListener("pointerdown", function (e) {
-            if (e.button != null && e.button !== 0) return;
-            e.preventDefault(); e.stopPropagation();
-            var rows = Array.prototype.slice.call(playlistEl.children);
-            var startY = e.clientY, startIdx = rows.indexOf(li), curIdx = startIdx;
-            var rowH = li.offsetHeight + 8;
-            var moved = false;
-            li.classList.add("dragging");
-            try { handle.setPointerCapture(e.pointerId); } catch (err) {}
-            function onMove(ev) {
-              var dy = ev.clientY - startY;
-              if (Math.abs(dy) > 4) moved = true;
-              li.style.transform = "translateY(" + dy + "px)";
-              var target = Math.max(0, Math.min(rows.length - 1, startIdx + Math.round(dy / rowH)));
-              if (target !== curIdx) {
-                curIdx = target;
-                var ref = rows[target];
-                if (target > startIdx) playlistEl.insertBefore(li, ref.nextSibling);
-                else playlistEl.insertBefore(li, ref);
-                rows = Array.prototype.slice.call(playlistEl.children);
-              }
-              // gentle auto-scroll near viewport edges
-              if (ev.clientY < 90) window.scrollBy(0, -8);
-              else if (ev.clientY > window.innerHeight - 90) window.scrollBy(0, 8);
-            }
-            function onUp() {
-              handle.removeEventListener("pointermove", onMove);
-              handle.removeEventListener("pointerup", onUp);
-              handle.removeEventListener("pointercancel", onUp);
-              li.classList.remove("dragging");
-              li.style.transform = "";
-              if (moved) {
-                suppressRowClick = true;
-                setTimeout(function () { suppressRowClick = false; }, 250);
-                commitReorder();
-              }
-            }
-            handle.addEventListener("pointermove", onMove);
-            handle.addEventListener("pointerup", onUp);
-            handle.addEventListener("pointercancel", onUp);
-          });
-          handle.addEventListener("click", function (e) { e.stopPropagation(); });
-        }
-        function commitReorder() {
-          // Visible rows (search/favorites filter may hide some): the new
-          // visible order fills the same global slots, hidden tracks keep
-          // their places.
-          var visibleIdx = [];
-          tracks.forEach(function (tr, i) { if (trackVisible(tr)) visibleIdx.push(i); });
-          var newVisible = Array.prototype.map.call(playlistEl.children, function (li) {
-            return tracks[Number(li.dataset.idx)];
-          });
-          if (newVisible.length !== visibleIdx.length) { renderPlaylist(); return; }
-          var currentTrack = current >= 0 ? tracks[current] : null;
-          visibleIdx.forEach(function (gi, k) { tracks[gi] = newVisible[k]; });
-          if (currentTrack) current = tracks.indexOf(currentTrack);
-          renderPlaylist(); saveState();
-        }
-
         /* ---------------- Playlist UI ---------------- */
         function renderPlaylist() {
           playlistEl.innerHTML = "";
@@ -2915,17 +2607,6 @@ var ConvCodecs = (function () {
             var sub = document.createElement("span");
             sub.className = "sub"; sub.textContent = trackSub(tr);
             meta.appendChild(name); meta.appendChild(sub);
-            var handle = document.createElement("span");
-            handle.className = "drag-handle"; handle.title = "Drag to reorder";
-            handle.setAttribute("aria-label", "Drag to reorder " + tr.name);
-            handle.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 8h16v2H4zm0 6h16v2H4z"/></svg>';
-            attachDragHandle(handle, li);
-            var qbtn = document.createElement("button");
-            var inQueue = playQueue.indexOf(tr.sid) !== -1;
-            qbtn.className = "q-btn" + (inQueue ? " queued" : "");
-            qbtn.title = "Play next"; qbtn.setAttribute("aria-label", "Play " + tr.name + " next");
-            qbtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 6h11v2H3zm0 4h11v2H3zm0 4h7v2H3zm13-1v8l6-4z"/></svg>';
-            qbtn.addEventListener("click", function (e) { e.stopPropagation(); addToQueue(i); });
             var dur = document.createElement("span");
             dur.className = "dur"; dur.textContent = tr.duration ? fmtTime(tr.duration) : "--:--";
             var fav = document.createElement("button");
@@ -2944,10 +2625,9 @@ var ConvCodecs = (function () {
             rm.className = "rm"; rm.title = "Remove"; rm.setAttribute("aria-label", "Remove " + tr.name);
             rm.innerHTML = '<svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg>';
             rm.addEventListener("click", function (e) { e.stopPropagation(); removeTrack(i); });
-            li.appendChild(handle); li.appendChild(thumb); li.appendChild(meta); li.appendChild(dur);
-            li.appendChild(qbtn); li.appendChild(fav); li.appendChild(info); li.appendChild(rm);
+            li.appendChild(thumb); li.appendChild(meta); li.appendChild(dur);
+            li.appendChild(fav); li.appendChild(info); li.appendChild(rm);
             li.addEventListener("click", function () {
-              if (suppressRowClick) return;
               if (i === current) { togglePlay(); } else { selectTrack(i, true); }
             });
             playlistEl.appendChild(li);
@@ -2970,24 +2650,18 @@ var ConvCodecs = (function () {
 
         /* ---------------- Track management ---------------- */
         function addFiles(fileList) {
-          if (restoring && restorePromise) {
-            var filesCopy = Array.prototype.slice.call(fileList);
-            restorePromise.then(function () { addFiles(filesCopy); });
-            return;
-          }
           var added = 0;
           Array.prototype.forEach.call(fileList, function (f) {
             if (f.type && f.type.indexOf("audio") !== 0 && !/\.(mp3|m4a|wav|flac|ogg|aac|opus)$/i.test(f.name)) return;
             var url = URL.createObjectURL(f);
             var ext = /\.([A-Za-z0-9]+)$/.exec(f.name);
             var tr = {
-              id: idSeq++, sid: newSid(), name: prettyName(f.name), artist: "", url: url, duration: null,
-              file: f, fileName: f.name, size: f.size, format: ext ? ext[1].toUpperCase() : "",
-              fav: false, cover: null, coverBlob: null, lyrics: "", saved: false
+              id: idSeq++, name: prettyName(f.name), artist: "", url: url, duration: null,
+              file: f, size: f.size, format: ext ? ext[1].toUpperCase() : "",
+              fav: false, cover: null, lyrics: ""
             };
             tracks.push(tr);
             added++;
-            persistTrack(tr).then(function () { saveState(); });
             parseTags(tr, f);
             // probe duration
             var probe = new Audio();
@@ -2995,28 +2669,22 @@ var ConvCodecs = (function () {
             probe.src = url;
             probe.addEventListener("loadedmetadata", function () {
               tr.duration = probe.duration;
-              persistTrack(tr);
               var row = playlistEl.querySelector('[data-idx="' + tracks.indexOf(tr) + '"]');
               if (row) row.querySelector(".dur").textContent = fmtTime(tr.duration);
               probe.src = "";
             });
           });
           renderPlaylist();
-          saveState();
-          if (added && current === -1) selectTrack(tracks.length - added, false);
+          if (added && current === -1) selectTrack(0, false);
         }
 
         function removeTrack(i) {
           if (fade) finishFade(true);
           var wasCurrent = i === current;
           var wasPlaying = wasCurrent && !audio.paused;
-          var removedSid = tracks[i].sid;
-          tracks[i].removed = true;
           URL.revokeObjectURL(tracks[i].url);
           if (tracks[i].cover) URL.revokeObjectURL(tracks[i].cover);
           tracks.splice(i, 1);
-          playQueue = playQueue.filter(function (sid) { return sid !== removedSid; });
-          unpersistTrack(removedSid);
           if (wasCurrent) {
             audio.pause(); audio.removeAttribute("src"); audio.load();
             current = -1;
@@ -3024,15 +2692,14 @@ var ConvCodecs = (function () {
             if (tracks.length) { selectTrack(Math.min(i, tracks.length - 1), wasPlaying); }
             else { tCur.textContent = fmtTime(0); tDur.textContent = fmtTime(0); seek.value = 0; paintRange(seek, 0); }
           } else if (i < current) current--;
-          renderPlaylist(); renderQueue(); saveState();
+          renderPlaylist();
           updatePlayUI();
         }
 
         function clearAll() {
           if (fade) { clearTimeout(fade.timer); fade = null; }
-          tracks.forEach(function (t) { t.removed = true; URL.revokeObjectURL(t.url); if (t.cover) URL.revokeObjectURL(t.cover); });
-          tracks = []; current = -1; autoFadeTrackId = null; playQueue = [];
-          idbTx("tracks", "readwrite", function (st) { return st.clear(); }).catch(function () {});
+          tracks.forEach(function (t) { URL.revokeObjectURL(t.url); if (t.cover) URL.revokeObjectURL(t.cover); });
+          tracks = []; current = -1; autoFadeTrackId = null;
           deckEls.forEach(function (el) { el.pause(); el.removeAttribute("src"); el.load(); });
           if (decks && actx) {
             decks.forEach(function (d, idx) {
@@ -3043,12 +2710,11 @@ var ConvCodecs = (function () {
           bandVals.fill(0); bandPeaks.fill(0);
           tCur.textContent = fmtTime(0); tDur.textContent = fmtTime(0); seek.value = 0; paintRange(seek, 0);
           if ("mediaSession" in navigator) { try { navigator.mediaSession.metadata = null; } catch (e) {} }
-          renderPlaylist(); renderQueue(); updateNowPlaying(); updatePlayUI(); saveState();
+          renderPlaylist(); updateNowPlaying(); updatePlayUI();
         }
 
         /* ---------------- Playback ---------------- */
         function selectTrack(i, autoplay) {
-          pendingSeek = null;
           if (fade) finishFade(true);
           if (i < 0 || i >= tracks.length) return;
           current = i;
@@ -3064,7 +2730,6 @@ var ConvCodecs = (function () {
           }
           audio.src = tracks[i].url;
           audio.playbackRate = playRate;
-          saveState();
           updateNowPlaying();
           renderPlaylist();
           if (autoplay) playAudio();
@@ -3113,10 +2778,6 @@ var ConvCodecs = (function () {
 
         function computeNextIndex(auto) {
           if (!tracks.length) return -1;
-          if (playQueue.length && !(auto && repeatMode === "one")) {
-            var qi = queueIndexOfSid(playQueue[0]);
-            if (qi >= 0) return qi;
-          }
           if (shuffle && tracks.length > 1) {
             if (auto && repeatMode === "off" && current >= tracks.length - 1) return -1;
             var n;
@@ -3137,12 +2798,8 @@ var ConvCodecs = (function () {
           if (auto && repeatMode === "one") { audio.currentTime = 0; playAudio(); return; }
           var n = computeNextIndex(auto);
           if (n === -1) { audio.pause(); audio.currentTime = 0; updatePlayUI(); return; }
-          if (playQueue.length && tracks[n] && playQueue[0] === tracks[n].sid) {
-            playQueue.shift(); renderQueue(); renderPlaylist();
-          }
           if (crossfadeSec > 0 && actx && decks && current >= 0 && !audio.paused) startCrossfade(n);
           else selectTrack(n, true);
-          saveState();
         }
 
         function prev() {
@@ -3376,7 +3033,6 @@ var ConvCodecs = (function () {
           shuffle = !shuffle;
           shuffleBtn.classList.toggle("active", shuffle);
           shuffleBtn.setAttribute("aria-pressed", String(shuffle));
-          saveState();
         });
 
         repeatBtn.addEventListener("click", function () {
@@ -3386,12 +3042,11 @@ var ConvCodecs = (function () {
           repeatIcon.classList.toggle("hidden", repeatMode === "one");
           repeatOneIcon.classList.toggle("hidden", repeatMode !== "one");
           repeatBtn.title = repeatMode === "off" ? "Repeat: off" : repeatMode === "all" ? "Repeat: all" : "Repeat: one";
-          saveState();
         });
 
         function attachDeckEvents(el) {
           el.addEventListener("play", function () { if (el === audio) updatePlayUI(); });
-          el.addEventListener("pause", function () { if (el === audio) { updatePlayUI(); saveStateNow(); } });
+          el.addEventListener("pause", function () { if (el === audio) updatePlayUI(); });
           el.addEventListener("error", function () {
             if (el !== audio || current < 0 || !el.getAttribute("src")) return;
             nowStatus.textContent = "This file could not be played on this device";
@@ -3407,14 +3062,7 @@ var ConvCodecs = (function () {
             var idx = el === audio ? current
               : (fade && decks && el === decks[fade.toDeck].el ? fade.toIndex : -1);
             if (idx >= 0 && tracks[idx] && !tracks[idx].duration) tracks[idx].duration = el.duration;
-            if (el === audio) {
-              tDur.textContent = fmtTime(el.duration); lastPosSync = 0; syncPositionState();
-              if (pendingSeek != null && isFinite(el.duration) && pendingSeek < el.duration - 1) {
-                try { el.currentTime = pendingSeek; } catch (e) {}
-                tCur.textContent = fmtTime(pendingSeek);
-              }
-              pendingSeek = null;
-            }
+            if (el === audio) { tDur.textContent = fmtTime(el.duration); lastPosSync = 0; syncPositionState(); }
           });
           el.addEventListener("timeupdate", function () {
             if (el !== audio) return;
@@ -3444,9 +3092,6 @@ var ConvCodecs = (function () {
             var n = computeNextIndex(true);
             if (n >= 0 && n !== current) {
               autoFadeTrackId = tracks[current].id;
-              if (playQueue.length && tracks[n] && playQueue[0] === tracks[n].sid) {
-                playQueue.shift(); renderQueue(); renderPlaylist();
-              }
               startCrossfade(n);
             }
           }
@@ -3545,7 +3190,6 @@ var ConvCodecs = (function () {
           var tr = tracks[i];
           if (!tr) return;
           tr.fav = !tr.fav;
-          persistTrack(tr);
           renderPlaylist();
           if (i === current) updateNowPlaying();
         }
@@ -4151,9 +3795,8 @@ var ConvCodecs = (function () {
           if (tags.title) { tr.name = tags.title; changed = true; }
           if (tags.artist) { tr.artist = tags.artist; changed = true; }
           if (tags.lyrics) { tr.lyrics = tags.lyrics; changed = true; }
-          if (tags.coverBlob) { tr.coverBlob = tags.coverBlob; tr.cover = URL.createObjectURL(tags.coverBlob); changed = true; }
+          if (tags.coverBlob) { tr.cover = URL.createObjectURL(tags.coverBlob); changed = true; }
           if (!changed) return;
-          persistTrack(tr);
           updateRowMeta(tr);
           if (tracks[current] === tr) updateNowPlaying();
         }
@@ -4737,27 +4380,6 @@ var ConvCodecs = (function () {
 
         renderPlaylist();
         updatePlayUI();
-        renderQueue();
-        restorePromise = restoreLibrary();
-        // Install hint: iOS Safari only, hidden once installed/dismissed.
-        (function () {
-          var hint = document.getElementById("installHint");
-          if (!hint) return;
-          var standalone = window.navigator.standalone === true ||
-            (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
-          var dismissed = false;
-          try { dismissed = localStorage.getItem("musicplayer_install_hint") === "1"; } catch (e) {}
-          if (isIOS && !standalone && !dismissed) hint.classList.remove("hidden");
-          document.getElementById("installHintClose").addEventListener("click", function () {
-            hint.classList.add("hidden");
-            try { localStorage.setItem("musicplayer_install_hint", "1"); } catch (e) {}
-          });
-        })();
-        if ("serviceWorker" in navigator) {
-          window.addEventListener("load", function () {
-            navigator.serviceWorker.register("sw.js").catch(function () {});
-          });
-        }
       })();
     </script>
     <script>
