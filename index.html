@@ -1916,6 +1916,88 @@ var ConvCodecs = (function () {
           }
           return { frames: out, frameCount: frameCount, hopSec: hop / sampleRate, step: step };
         }
+        // Band values from one getByteFrequencyData snapshot, exactly
+        // the aggregation the original (pre-background-playback)
+        // visualizer ran in drawViz: log-spaced edges 30Hz..16kHz,
+        // 0.85 * band average + 0.15 * band peak, stored as 0..255.
+        // The tilt/power shaping stays in offlineBandTargets, as in
+        // the original.
+        function bandsFromByteData(freq, sampleRate, out, offset) {
+          var ratio = Math.pow(FMAX / FMIN, 1 / BANDS);
+          var binHz = sampleRate / VIZ_FFT;
+          for (var b = 0; b < BANDS; b++) {
+            var start = Math.max(1, Math.floor(FMIN * Math.pow(ratio, b) / binHz));
+            var end = Math.max(start + 1, Math.ceil(FMIN * Math.pow(ratio, b + 1) / binHz));
+            var sum = 0, n = 0, peakBin = 0;
+            for (var i = start; i < end && i < freq.length; i++) {
+              sum += freq[i]; if (freq[i] > peakBin) peakBin = freq[i]; n++;
+            }
+            var avg = n ? sum / n / 255 : 0;
+            var lvl = avg * 0.85 + (peakBin / 255) * 0.15;
+            out[offset + b] = Math.round(lvl * 255);
+          }
+        }
+        // The original visualizer, run offline over the decoded file:
+        // the same graph the backup code built live — source -> 5-band
+        // EQ (60/230/910/3600/14000 Hz, Q 0.9) -> AnalyserNode
+        // (fftSize 4096, minDecibels -85, maxDecibels -25,
+        // smoothingTimeConstant 0.55) — rendered in an
+        // OfflineAudioContext that suspends 60 times a second, the
+        // rate requestAnimationFrame fed drawViz, reading
+        // getByteFrequencyData at each frame. The bars therefore get
+        // the analyser's own output, not a re-implementation of it.
+        function renderOriginalVisualizer(decoded) {
+          var AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+          var sampleRate = decoded.sampleRate;
+          var maxSec = 20 * 60;
+          var duration = Math.min(decoded.duration, maxSec);
+          var frameCount = Math.max(1, Math.ceil(duration * 60));
+          var out = new Uint8Array(frameCount * BANDS);
+          var ctx = new AC(Math.min(2, decoded.numberOfChannels),
+            Math.ceil(duration * sampleRate), sampleRate);
+          if (!ctx.suspend || !ctx.resume) return Promise.reject(new Error("no suspend"));
+          var src = ctx.createBufferSource();
+          src.buffer = decoded;
+          var eqIn = ctx.createGain();
+          var EQ_FREQS = [60, 230, 910, 3600, 14000];
+          var EQ_TYPES = ["lowshelf", "peaking", "peaking", "peaking", "highshelf"];
+          var filters = EQ_FREQS.map(function (f, i) {
+            var fl = ctx.createBiquadFilter();
+            fl.type = EQ_TYPES[i];
+            fl.frequency.value = f;
+            if (fl.type === "peaking") fl.Q.value = 0.9;
+            fl.gain.value = eqDb[i];
+            return fl;
+          });
+          var analyser = ctx.createAnalyser();
+          analyser.fftSize = 4096;
+          analyser.minDecibels = -85;
+          analyser.maxDecibels = -25;
+          analyser.smoothingTimeConstant = 0.55;
+          src.connect(eqIn);
+          eqIn.connect(filters[0]);
+          for (var ei = 0; ei < filters.length - 1; ei++) filters[ei].connect(filters[ei + 1]);
+          filters[filters.length - 1].connect(analyser);
+          analyser.connect(ctx.destination);
+          var freq = new Uint8Array(analyser.frequencyBinCount);
+          function readFrame(k) {
+            analyser.getByteFrequencyData(freq);
+            bandsFromByteData(freq, sampleRate, out, k * BANDS);
+          }
+          for (var k = 1; k < frameCount; k++) {
+            (function (frame) {
+              ctx.suspend(frame / 60).then(function () {
+                readFrame(frame);
+                return ctx.resume();
+              });
+            })(k);
+          }
+          src.start(0, 0, duration);
+          return ctx.startRendering().then(function () {
+            readFrame(frameCount - 1);
+            return { frames: out, frameCount: frameCount, hopSec: 1 / 60 };
+          });
+        }
         function analyzeTrackSpectrum(tr) {
           return new Promise(function (resolve, reject) {
             // Very large files would decode to hundreds of MB of PCM on
@@ -1930,29 +2012,35 @@ var ConvCodecs = (function () {
               var ctx = new AC(1, 1, 48000);
               return ctx.decodeAudioData(buf);
             }).then(function (decoded) {
-              // Cap analysed length at 20 minutes for memory/time.
-              var maxSamples = Math.floor(decoded.sampleRate * 20 * 60);
-              var len = Math.min(decoded.length, maxSamples);
-              var mono = new Float32Array(len);
-              for (var ch = 0; ch < decoded.numberOfChannels; ch++) {
-                var data = decoded.getChannelData(ch);
-                for (var i = 0; i < len; i++) mono[i] += data[i] / decoded.numberOfChannels;
-              }
-              var spec = computeSpectrumFrames(mono, decoded.sampleRate);
-              mono = null;
-              (function chunk() {
-                if (tracks.indexOf(tr) === -1) { resolve(); return; }
-                var deadline = Date.now() + 8, done = false;
-                while (!done && Date.now() < deadline) done = spec.step(8);
-                if (done) {
-                  tr.vizFrames = spec.frames;
-                  tr.vizFrameCount = spec.frameCount;
-                  tr.vizHopSec = spec.hopSec;
-                  resolve();
-                } else {
-                  setTimeout(chunk, 0);
+              return renderOriginalVisualizer(decoded).catch(function () {
+                // Fallback for engines without offline suspend: the
+                // frame-for-frame replica over mono samples.
+                var maxSamples = Math.floor(decoded.sampleRate * 20 * 60);
+                var len = Math.min(decoded.length, maxSamples);
+                var mono = new Float32Array(len);
+                for (var ch = 0; ch < decoded.numberOfChannels; ch++) {
+                  var data = decoded.getChannelData(ch);
+                  for (var i = 0; i < len; i++) mono[i] += data[i] / decoded.numberOfChannels;
                 }
-              })();
+                var spec = computeSpectrumFrames(mono, decoded.sampleRate);
+                mono = null;
+                return new Promise(function (res2) {
+                  (function chunk() {
+                    if (tracks.indexOf(tr) === -1) { res2(null); return; }
+                    var deadline = Date.now() + 8, done = false;
+                    while (!done && Date.now() < deadline) done = spec.step(8);
+                    if (done) res2({ frames: spec.frames, frameCount: spec.frameCount, hopSec: spec.hopSec });
+                    else setTimeout(chunk, 0);
+                  })();
+                });
+              });
+            }).then(function (spec) {
+              if (spec && tracks.indexOf(tr) !== -1) {
+                tr.vizFrames = spec.frames;
+                tr.vizFrameCount = spec.frameCount;
+                tr.vizHopSec = spec.hopSec;
+              }
+              resolve();
             }, reject);
           });
         }
