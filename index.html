@@ -1827,21 +1827,15 @@ var ConvCodecs = (function () {
           if (!w || !h) return;
           var dpr = window.devicePixelRatio || 1;
           if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) resizeOne(c, g);
-          g.clearRect(0, 0, w, h);
+          // Pure black background in every mode: AMOLED pixels stay off.
+          g.fillStyle = "#000000";
+          g.fillRect(0, 0, w, h);
 
           if (vizMode === "circle") { paintCircleViz(g, w, h); return; }
           if (vizMode === "flow") { paintFlowViz(g, w, h); return; }
           if (vizMode === "pulse") { paintPulseViz(g, w, h); return; }
           if (vizMode === "aurora") { paintAuroraViz(g, w, h); return; }
           if (vizMode === "siri") { paintSiriViz(g, w, h); return; }
-
-          // grid lines
-          g.strokeStyle = darkMode.matches ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.06)";
-          g.lineWidth = 1;
-          for (var gl = 1; gl <= 3; gl++) {
-            var gy = (h - 14) * gl / 4 + 6;
-            g.beginPath(); g.moveTo(0, gy); g.lineTo(w, gy); g.stroke();
-          }
 
           var slot = w / BANDS;
           var base = h - 6, maxH = h - 22;
@@ -1876,9 +1870,6 @@ var ConvCodecs = (function () {
           var midY = h / 2;
           var maxHalf = h / 2 - 16;
           var barW = Math.max(3, slot * 0.6);
-          g.strokeStyle = "rgba(255,255,255,0.14)";
-          g.lineWidth = 1;
-          g.beginPath(); g.moveTo(0, midY); g.lineTo(w, midY); g.stroke();
           for (var b = 0; b < BANDS; b++) {
             var bh = Math.max(2, bandVals[b] * maxHalf);
             var x = b * slot + (slot - barW) / 2;
@@ -1949,13 +1940,6 @@ var ConvCodecs = (function () {
           var minDim = Math.min(w, h);
           var R = minDim * 0.26;
           var maxLen = minDim * 0.17;
-          g.beginPath();
-          g.arc(cx, cy, Math.max(4, R - 5), 0, Math.PI * 2);
-          g.fillStyle = "rgba(255,255,255,0.045)";
-          g.fill();
-          g.strokeStyle = "rgba(255,255,255,0.10)";
-          g.lineWidth = 1;
-          g.stroke();
           var lw = Math.max(3, (2 * Math.PI * R / BANDS) * 0.55);
           g.lineCap = "round";
           for (var b = 0; b < BANDS; b++) {
