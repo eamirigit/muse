@@ -2666,7 +2666,7 @@ var ConvCodecs = (function () {
         function playAudio() {
           ensureGraph();
           primeInactiveDeck();
-          primeBgAudio();
+          startShadow();
           var p = audio.play();
           if (p && p.catch) p.catch(function () { updatePlayUI(); });
         }
@@ -2740,26 +2740,56 @@ var ConvCodecs = (function () {
             if (p && p.catch) p.catch(function () {});
           } catch (e) {}
         }
-        // Unlock the background element once from a gesture-driven play so
-        // iOS lets it start later, at the moment the page hides.
-        function primeBgAudio() {
-          if (bgPrimed || current < 0 || !tracks[current]) return;
-          bgPrimed = true;
+        // Shadow playback: while the page is visible and playing, the
+        // direct element already plays the same track muted and in sync.
+        // Leaving the browser then only unmutes it — no load, no seek and
+        // no play() call at the hide moment, so there is no audible gap
+        // while iOS suspends the Web Audio graph.
+        function startShadow() {
+          if (bgMode || current < 0 || !tracks[current]) return;
           try {
+            var srcChanged = bgAudio.src !== tracks[current].url;
             bgAudio.muted = true;
-            bgAudio.src = tracks[current].url;
-            var p = bgAudio.play();
-            var done = function () { bgAudio.pause(); bgAudio.muted = false; };
-            if (p && p.then) p.then(done, function () { bgAudio.muted = false; });
-            else done();
-          } catch (e) { bgAudio.muted = false; }
+            if (srcChanged) bgAudio.src = tracks[current].url;
+            bgAudio.playbackRate = playRate;
+            if (srcChanged || Math.abs(bgAudio.currentTime - audio.currentTime) > 0.3) {
+              try { bgAudio.currentTime = audio.currentTime; } catch (e) {}
+            }
+            if (bgAudio.paused && !bgAudio.ended) {
+              var p = bgAudio.play();
+              if (p && p.catch) p.catch(function () {});
+            }
+            bgPrimed = true;
+          } catch (e) {}
         }
+        function syncShadow() {
+          if (bgMode || document.hidden) return;
+          var playing = current >= 0 && tracks[current] &&
+            (!audio.paused || (fade && decks && !decks[fade.toDeck].el.paused));
+          if (!playing) {
+            if (!bgAudio.paused) bgAudio.pause();
+            return;
+          }
+          if (fade) return; // shadow resyncs to the new track after the fade
+          startShadow();
+        }
+        setInterval(syncShadow, 400);
         function enterBg() {
           if (bgMode || current < 0 || !tracks[current]) return;
           var wasPlaying = !audio.paused || (fade && decks && !decks[fade.toDeck].el.paused);
           if (!wasPlaying) return;
           if (fade) finishFade(true);
           bgMode = true;
+          // Shadow already playing this track in sync: just unmute it
+          // before pausing the graph decks — zero-gap hand-over.
+          if (!bgAudio.paused && bgAudio.src === tracks[current].url &&
+              Math.abs(bgAudio.currentTime - audio.currentTime) <= 0.35) {
+            bgAudio.playbackRate = playRate;
+            bgAudio.muted = false;
+            deckEls.forEach(function (el) { el.pause(); });
+            syncWakeLock();
+            return;
+          }
           bgAudio.muted = false;
           bgAudio.src = tracks[current].url;
           bgAudio.playbackRate = playRate;
@@ -2782,14 +2812,14 @@ var ConvCodecs = (function () {
           if (wasPlaying) {
             ensureGraph();
             var p = audio.play();
-            if (p && p.then) p.then(function () { bgAudio.pause(); }, function () {
+            if (p && p.then) p.then(function () { bgAudio.muted = true; syncShadow(); }, function () {
               // Main deck refused: keep the background element playing.
               bgMode = true;
               var q = bgAudio.play();
               if (q && q.catch) q.catch(function () {});
             });
-            else bgAudio.pause();
-          } else bgAudio.pause();
+            else { bgAudio.muted = true; syncShadow(); }
+          } else { bgAudio.pause(); bgAudio.muted = true; }
           updatePlayUI();
           syncWakeLock();
         }
@@ -3078,8 +3108,8 @@ var ConvCodecs = (function () {
         });
 
         function attachDeckEvents(el) {
-          el.addEventListener("play", function () { if (el === audio) { updatePlayUI(); syncWakeLock(); } });
-          el.addEventListener("pause", function () { if (el === audio) { updatePlayUI(); syncWakeLock(); } });
+          el.addEventListener("play", function () { if (el === audio) { updatePlayUI(); syncWakeLock(); syncShadow(); } });
+          el.addEventListener("pause", function () { if (el === audio) { updatePlayUI(); syncWakeLock(); syncShadow(); } });
           el.addEventListener("ended", function () {
             if (el !== audio || fade) return;
             next(true);
