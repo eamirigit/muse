@@ -153,7 +153,6 @@
         direction: ltr;
       }
       #viz { display: block; width: 100%; height: 240px; }
-      .viz-note { color: var(--ink-soft); font-size: .72rem; margin-inline-start: 8px; }
       .freq-labels {
         display: flex; direction: ltr; padding: 0 2px 10px; color: #8d877c;
         font-size: 9px; font-variant-numeric: tabular-nums;
@@ -519,7 +518,7 @@
       .search-wrap svg { width: 17px; height: 17px; fill: var(--ink-soft); flex: 0 0 auto; }
       .search-wrap input {
         flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink);
-        font-family: inherit; font-size: 16px; height: 40px; outline: none; -webkit-appearance: none; appearance: none;
+        font-family: inherit; font-size: .9rem; height: 40px; outline: none; -webkit-appearance: none; appearance: none;
       }
       .tabs { display: flex; background: var(--panel-2); border-radius: 999px; padding: 3px; }
       .tab {
@@ -625,7 +624,6 @@
       <section class="viz-card" aria-label="Visualizer">
         <div class="viz-head">
           <span class="t">Frequency Visualizer</span>
-          <span class="viz-note hidden" id="vizNote" role="status"></span>
           <span class="head-actions">
             <button class="viz-mode" id="vizModeBtn" title="Change visualizer style" aria-label="Change visualizer style">
               <svg viewBox="0 0 24 24"><path d="M3 10h3v10H3zM10 4h3v16h-3zM17 8h3v12h-3z"/></svg>
@@ -681,14 +679,14 @@
             <svg viewBox="0 0 24 24" id="repeatOneIcon" class="hidden"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-7.5v5h-1.6v-3.3l-1.05.65-.62-1 2.1-1.35H13z"/></svg>
           </button>
         </div>
-        <div class="vol-row" id="volRow">
+        <div class="vol-row">
           <button class="btn small" id="muteBtn" title="Volume" aria-label="Mute or unmute">
             <svg viewBox="0 0 24 24" id="volIcon"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>
             <svg viewBox="0 0 24 24" id="muteIcon" class="hidden"><path d="M3 9v6h4l5 5V4L7 9H3zm13.6 3 2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4-2.7-2.7z"/></svg>
           </button>
           <input type="range" id="vol" min="0" max="100" value="90" aria-label="Volume" />
         </div>
-        <div class="xf-row" id="xfRow">
+        <div class="xf-row">
           <span class="lbl">Crossfade</span>
           <input type="range" id="xfade" min="0" max="12" step="1" value="4" aria-label="Crossfade length in seconds" />
           <span class="val" id="xfadeVal">4 sec</span>
@@ -697,7 +695,7 @@
 
       <!-- Sound: equalizer, playback speed, sleep timer (collapsible, closed by default) -->
       <section class="panel" aria-label="Sound and playback settings">
-        <div class="sec-head" id="eqHead">
+        <div class="sec-head">
           <button class="sec-toggle" id="eqToggle" aria-expanded="false" aria-controls="eqBody">
             <span class="sec-title">Equalizer</span>
             <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>
@@ -712,7 +710,7 @@
             <div class="eq-bands" id="eqBands"></div>
           </div>
         </div>
-        <div class="panel-div" id="eqDivider"></div>
+        <div class="panel-div"></div>
         <div class="sec-head">
           <button class="sec-toggle" id="speedToggle" aria-expanded="false" aria-controls="speedBody">
             <span class="sec-title">Playback speed</span>
@@ -805,7 +803,7 @@
           <p>Tap the + button at the top to pick your music files (MP3, M4A, WAV, …) from your iPhone.<br />On a computer, you can also drag and drop files here.</p>
         </div>
         <ul class="playlist" id="playlist"></ul>
-        <p class="hint">Files play only on this device — nothing is sent anywhere. Your playlist is saved on this device, so it's still here when you come back.</p>
+        <p class="hint">Files play only on this device, in this page — nothing is sent anywhere. Closing the page clears the playlist.</p>
       </section>
     </div>
 
@@ -1498,70 +1496,6 @@ var ConvCodecs = (function () {
         var audio = document.getElementById("audio");
         var audioB = document.getElementById("audioB");
         var deckEls = [audio, audioB];
-        // iOS Safari suspends the Web Audio graph when the screen locks or
-        // the page goes to the background, which kills playback routed
-        // through createMediaElementSource. On iOS the <audio> elements
-        // therefore play directly (no graph): EQ/visualizer analysis and
-        // crossfade are desktop-only, but music keeps playing with the
-        // screen off and from the lock screen.
-        var isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
-          (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-
-        /* ---------------- Keep the screen awake while playing ---------------- */
-        var wakeLock = null, wakeWanted = false, wakePending = false, noSleepVideo = null;
-        function startNoSleepVideo() {
-          // Fallback for Safari versions without the Wake Lock API: a tiny
-          // muted looping inline video keeps the display from sleeping.
-          try {
-            if (!noSleepVideo) {
-              noSleepVideo = document.createElement("video");
-              noSleepVideo.muted = true;
-              noSleepVideo.loop = true;
-              noSleepVideo.playsInline = true;
-              noSleepVideo.setAttribute("playsinline", "");
-              noSleepVideo.setAttribute("muted", "");
-              noSleepVideo.style.cssText = "position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;";
-              noSleepVideo.src = "data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAN1bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAA+gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAp90cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAA+gAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAPoAAAQAAABAAAAAAIXbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAoAAAAKABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABwm1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAYJzdGJsAAAAvnN0c2QAAAAAAAAAAQAAAK5hdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFUxhdmM2My4yNC4xMDAgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAANGF2Y0MBZAAK/+EAF2dkAAqs2V7ARAAAAwAEAAADACg8SJZYAQAGaOvjyyLA/fj4AAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAABegAAAAAAAAABhzdHRzAAAAAAAAAAEAAAAFAAAIAAAAABRzdHNzAAAAAAAAAAEAAAABAAAAOGN0dHMAAAAAAAAABQAAAAEAABAAAAAAAQAAKAAAAAABAAAQAAAAAAEAAAAAAAAAAQAACAAAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAUAAAABAAAAKHN0c3oAAAAAAAAAAAAAAAUAAALEAAAADAAAAAwAAAAMAAAADAAAABRzdGNvAAAAAAAAAAEAAAOlAAAAYnVkdGEAAABabWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAtaWxzdAAAACWpdG9vAAAAHWRhdGEAAAABAAAAAExhdmY2My4xNi4xMDAAAAAIZnJlZQAAAvxtZGF0AAACrQYF//+p3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NCByMzEwOCAzMWUxOWY5IC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyMyAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTEgcmVmPTMgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MzoweDExMyBtZT1oZXggc3VibWU9NyBwc3k9MSBwc3lfcmQ9MS4wMDowLjAwIG1peGVkX3JlZj0xIG1lX3JhbmdlPTE2IGNocm9tYV9tZT0xIHRyZWxsaXM9MSA4eDhkY3Q9MSBjcW09MCBkZWFkem9uZT0yMSwxMSBmYXN0X3Bza2lwPTEgY2hyb21hX3FwX29mZnNldD0tMiB0aHJlYWRzPTEgbG9va2FoZWFkX3RocmVhZHM9MSBzbGljZWRfdGhyZWFkcz0wIG5yPTAgZGVjaW1hdGU9MSBpbnRlcmxhY2VkPTAgYmx1cmF5X2NvbXBhdD0wIGNvbnN0cmFpbmVkX2ludHJhPTAgYmZyYW1lcz0zIGJfcHlyYW1pZD0yIGJfYWRhcHQ9MSBiX2JpYXM9MCBkaXJlY3Q9MSB3ZWlnaHRiPTEgb3Blbl9nb3A9MCB3ZWlnaHRwPTIga2V5aW50PTI1MCBrZXlpbnRfbWluPTUgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD00MCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjAwAIAAAAAPZYiEABL//vet34FNwys9AAAACEGaJGxD//7gAAAACEGeQniCH6uBAAAACAGeYXRD/7OAAAAACAGeY2pD/7OB";
-              document.body.appendChild(noSleepVideo);
-            }
-            var p = noSleepVideo.play();
-            if (p && p.catch) p.catch(function () {});
-          } catch (e) {}
-        }
-        function stopNoSleepVideo() {
-          try { if (noSleepVideo) noSleepVideo.pause(); } catch (e) {}
-        }
-        function acquireWakeLock() {
-          wakeWanted = true;
-          if ("wakeLock" in navigator && navigator.wakeLock && navigator.wakeLock.request) {
-            if (wakeLock || wakePending) return;
-            wakePending = true;
-            navigator.wakeLock.request("screen").then(function (lock) {
-              wakePending = false;
-              wakeLock = lock;
-              lock.addEventListener("release", function () { if (wakeLock === lock) wakeLock = null; });
-              if (!wakeWanted) releaseWakeLock();
-            }).catch(function () { wakePending = false; wakeLock = null; if (wakeWanted) startNoSleepVideo(); });
-          } else {
-            startNoSleepVideo();
-          }
-        }
-        function releaseWakeLock() {
-          wakeWanted = false;
-          stopNoSleepVideo();
-          if (wakeLock) {
-            var lock = wakeLock; wakeLock = null;
-            try { lock.release(); } catch (e) {}
-          }
-        }
-        document.addEventListener("visibilitychange", function () {
-          // The system drops the wake lock when the page is hidden; take it
-          // again on return if music is still playing.
-          if (document.visibilityState === "visible" && wakeWanted && current >= 0 && !audio.paused) {
-            wakeLock = null;
-            acquireWakeLock();
-          }
-        });
         var fileInput = document.getElementById("fileInput");
         var playlistEl = document.getElementById("playlist");
         var emptyState = document.getElementById("emptyState");
@@ -1683,14 +1617,12 @@ var ConvCodecs = (function () {
           vizModeIdx = (vizModeIdx + 1) % VIZ_MODES.length;
           vizMode = VIZ_MODES[vizModeIdx].id;
           syncVizModeLabels();
-          if (typeof libSaveMeta === "function") libSaveMeta();
         }
         vizModeBtn.addEventListener("click", cycleVizMode);
         vizModeBtnFs.addEventListener("click", cycleVizMode);
         syncVizModeLabels();
 
         function ensureGraph() {
-          if (isIOS) return; // direct element playback on iOS (see isIOS note)
           if (actx) { if (actx.state === "suspended") actx.resume(); return; }
           var AC = window.AudioContext || window.webkitAudioContext;
           if (!AC) return;
@@ -1764,303 +1696,6 @@ var ConvCodecs = (function () {
         }
         buildFreqLabels();
 
-
-        /* ---------------- Offline spectrum analysis (iOS) ----------------
-           On iOS the playing <audio> element must stay out of the Web
-           Audio graph or background playback dies, so there is no live
-           analyser. Instead the track file is decoded separately (the
-           playing element is never touched) and a real frequency
-           spectrum is precomputed per time frame; the visualizer then
-           shows the frame matching audio.currentTime, so it follows
-           the actual rhythm, seeks and track changes. Analysis runs
-           in the background and never delays playback. */
-        // A frame-for-frame replica of the original AnalyserNode
-        // visualizer, precomputed from the file: fftSize 4096, Blackman
-        // window over the samples ENDING at each frame time (the
-        // analyser window is causal, never centred on "now"),
-        // magnitude / fftSize, smoothingTimeConstant 0.55 applied once
-        // per frame, minDecibels -85, maxDecibels -25, then the same
-        // byte-domain band average (0.85 avg + 0.15 peak) and shaping
-        // in offlineBandTargets/drawViz. Frames run at 60fps, the rate
-        // requestAnimationFrame fed the analyser, and drawing uses the
-        // latest frame as-is (no interpolation): a slower frame rate,
-        // centred windows or interpolated targets all change the
-        // rhythm and pattern of the bars versus the original.
-        var VIZ_FFT = 4096;
-        var VIZ_TAU = 0.55;
-        var vizQueue = [], vizWorking = false;
-        var vizNoteEl = document.getElementById("vizNote");
-        function syncVizNote() {
-          if (!vizNoteEl) return;
-          var tr = current >= 0 ? tracks[current] : null;
-          var msg = "";
-          if (isIOS && tr && !audio.paused) {
-            if (tr.vizState === "queued" || tr.vizState === "working") msg = "Analyzing…";
-            else if (tr.vizState === "failed") msg = "Visualizer unavailable for this file";
-          }
-          vizNoteEl.textContent = msg;
-          vizNoteEl.classList.toggle("hidden", !msg);
-        }
-        function queueVizAnalysis(tr) {
-          if (!isIOS || !tr || !tr.file) return;
-          if (tr.vizState === "ready" || tr.vizState === "working" || tr.vizState === "queued") return;
-          tr.vizState = "queued";
-          // Current track first, the rest after.
-          if (tracks[current] === tr) vizQueue.unshift(tr); else vizQueue.push(tr);
-          syncVizNote();
-          pumpVizQueue();
-        }
-        function pumpVizQueue() {
-          if (vizWorking) return;
-          var tr = vizQueue.shift();
-          if (!tr) return;
-          if (tracks.indexOf(tr) === -1) { pumpVizQueue(); return; }
-          vizWorking = true;
-          tr.vizState = "working";
-          syncVizNote();
-          analyzeTrackSpectrum(tr).then(function () {
-            tr.vizState = tr.vizFrames ? "ready" : "failed";
-          }, function () {
-            tr.vizState = "failed"; tr.vizFrames = null;
-          }).then(function () {
-            vizWorking = false;
-            syncVizNote();
-            pumpVizQueue();
-          });
-        }
-        function fftInPlace(re, im) {
-          var n = re.length;
-          for (var i = 1, j = 0; i < n; i++) {
-            var bit = n >> 1;
-            for (; j & bit; bit >>= 1) j ^= bit;
-            j ^= bit;
-            if (i < j) {
-              var tr2 = re[i]; re[i] = re[j]; re[j] = tr2;
-              var ti = im[i]; im[i] = im[j]; im[j] = ti;
-            }
-          }
-          for (var len = 2; len <= n; len <<= 1) {
-            var ang = -2 * Math.PI / len;
-            var wr = Math.cos(ang), wi = Math.sin(ang);
-            for (var base = 0; base < n; base += len) {
-              var cwr = 1, cwi = 0;
-              for (var k = 0; k < len / 2; k++) {
-                var a = base + k, b = a + len / 2;
-                var vr = re[b] * cwr - im[b] * cwi;
-                var vi = re[b] * cwi + im[b] * cwr;
-                re[b] = re[a] - vr; im[b] = im[a] - vi;
-                re[a] += vr; im[a] += vi;
-                var nwr = cwr * wr - cwi * wi;
-                cwi = cwr * wi + cwi * wr; cwr = nwr;
-              }
-            }
-          }
-        }
-        // Pure spectrum computation over mono samples; also exercised by
-        // tests. Returns one 0..255 value per band per hop frame.
-        function computeSpectrumFrames(mono, sampleRate) {
-          var hop = Math.max(1, Math.round(sampleRate / 60));
-          var frameCount = Math.max(1, Math.ceil(mono.length / hop));
-          var out = new Uint8Array(frameCount * BANDS);
-          var ratio = Math.pow(FMAX / FMIN, 1 / BANDS);
-          var edges = [];
-          for (var e = 0; e <= BANDS; e++) edges.push(FMIN * Math.pow(ratio, e));
-          var binHz = sampleRate / VIZ_FFT;
-          var win = new Float32Array(VIZ_FFT);
-          // Blackman window, the one AnalyserNode applies internally.
-          for (var w = 0; w < VIZ_FFT; w++) {
-            var a = 2 * Math.PI * w / (VIZ_FFT - 1);
-            win[w] = 0.42 - 0.5 * Math.cos(a) + 0.08 * Math.cos(2 * a);
-          }
-          var re = new Float32Array(VIZ_FFT), im = new Float32Array(VIZ_FFT);
-          // Smoothed magnitudes, carried across chunked step() calls
-          // exactly like the analyser carries them across frames.
-          var prevMag = new Float32Array(VIZ_FFT / 2);
-          var byteData = new Float32Array(VIZ_FFT / 2);
-          var state = { frame: 0 };
-          function step(maxFrames) {
-            var endFrame = Math.min(frameCount, state.frame + maxFrames);
-            for (; state.frame < endFrame; state.frame++) {
-              // Causal window ending at the frame time, exactly the
-              // samples the analyser would have seen at that moment.
-              var start = state.frame * hop - VIZ_FFT;
-              for (var i = 0; i < VIZ_FFT; i++) {
-                var idx = start + i;
-                re[i] = (idx >= 0 && idx < mono.length ? mono[idx] : 0) * win[i];
-                im[i] = 0;
-              }
-              fftInPlace(re, im);
-              // Per-bin byte values exactly as getByteFrequencyData
-              // produces them: magnitude / fftSize, temporal smoothing,
-              // then the -85..-25 dB window mapped to 0..1.
-              for (var bi2 = 0; bi2 < VIZ_FFT / 2; bi2++) {
-                var mag2 = Math.sqrt(re[bi2] * re[bi2] + im[bi2] * im[bi2]) / VIZ_FFT;
-                mag2 = VIZ_TAU * prevMag[bi2] + (1 - VIZ_TAU) * mag2;
-                prevMag[bi2] = mag2;
-                var db2 = 20 * Math.log10(Math.max(mag2, 1e-12));
-                byteData[bi2] = Math.max(0, Math.min(1, (db2 + 85) / 60));
-              }
-              for (var b = 0; b < BANDS; b++) {
-                var sBin = Math.max(1, Math.floor(edges[b] / binHz));
-                var eBin = Math.max(sBin + 1, Math.ceil(edges[b + 1] / binHz));
-                var sum = 0, peak = 0, n = 0;
-                for (var bi = sBin; bi < eBin && bi < VIZ_FFT / 2; bi++) {
-                  sum += byteData[bi]; if (byteData[bi] > peak) peak = byteData[bi]; n++;
-                }
-                // Same byte-domain aggregation as the original drawViz.
-                var v = n ? (sum / n) * 0.85 + peak * 0.15 : 0;
-                out[state.frame * BANDS + b] = Math.round(v * 255);
-              }
-            }
-            return state.frame >= frameCount;
-          }
-          return { frames: out, frameCount: frameCount, hopSec: hop / sampleRate, step: step };
-        }
-        // Band values from one getByteFrequencyData snapshot, exactly
-        // the aggregation the original (pre-background-playback)
-        // visualizer ran in drawViz: log-spaced edges 30Hz..16kHz,
-        // 0.85 * band average + 0.15 * band peak, stored as 0..255.
-        // The tilt/power shaping stays in offlineBandTargets, as in
-        // the original.
-        function bandsFromByteData(freq, sampleRate, out, offset) {
-          var ratio = Math.pow(FMAX / FMIN, 1 / BANDS);
-          var binHz = sampleRate / VIZ_FFT;
-          for (var b = 0; b < BANDS; b++) {
-            var start = Math.max(1, Math.floor(FMIN * Math.pow(ratio, b) / binHz));
-            var end = Math.max(start + 1, Math.ceil(FMIN * Math.pow(ratio, b + 1) / binHz));
-            var sum = 0, n = 0, peakBin = 0;
-            for (var i = start; i < end && i < freq.length; i++) {
-              sum += freq[i]; if (freq[i] > peakBin) peakBin = freq[i]; n++;
-            }
-            var avg = n ? sum / n / 255 : 0;
-            var lvl = avg * 0.85 + (peakBin / 255) * 0.15;
-            out[offset + b] = Math.round(lvl * 255);
-          }
-        }
-        // The original visualizer, run offline over the decoded file:
-        // the same graph the backup code built live — source -> 5-band
-        // EQ (60/230/910/3600/14000 Hz, Q 0.9) -> AnalyserNode
-        // (fftSize 4096, minDecibels -85, maxDecibels -25,
-        // smoothingTimeConstant 0.55) — rendered in an
-        // OfflineAudioContext that suspends 60 times a second, the
-        // rate requestAnimationFrame fed drawViz, reading
-        // getByteFrequencyData at each frame. The bars therefore get
-        // the analyser's own output, not a re-implementation of it.
-        function renderOriginalVisualizer(decoded) {
-          var AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-          var sampleRate = decoded.sampleRate;
-          var maxSec = 20 * 60;
-          var duration = Math.min(decoded.duration, maxSec);
-          var frameCount = Math.max(1, Math.ceil(duration * 60));
-          var out = new Uint8Array(frameCount * BANDS);
-          var ctx = new AC(Math.min(2, decoded.numberOfChannels),
-            Math.ceil(duration * sampleRate), sampleRate);
-          if (!ctx.suspend || !ctx.resume) return Promise.reject(new Error("no suspend"));
-          var src = ctx.createBufferSource();
-          src.buffer = decoded;
-          var eqIn = ctx.createGain();
-          var EQ_FREQS = [60, 230, 910, 3600, 14000];
-          var EQ_TYPES = ["lowshelf", "peaking", "peaking", "peaking", "highshelf"];
-          var filters = EQ_FREQS.map(function (f, i) {
-            var fl = ctx.createBiquadFilter();
-            fl.type = EQ_TYPES[i];
-            fl.frequency.value = f;
-            if (fl.type === "peaking") fl.Q.value = 0.9;
-            fl.gain.value = eqDb[i];
-            return fl;
-          });
-          var analyser = ctx.createAnalyser();
-          analyser.fftSize = 4096;
-          analyser.minDecibels = -85;
-          analyser.maxDecibels = -25;
-          analyser.smoothingTimeConstant = 0.55;
-          src.connect(eqIn);
-          eqIn.connect(filters[0]);
-          for (var ei = 0; ei < filters.length - 1; ei++) filters[ei].connect(filters[ei + 1]);
-          filters[filters.length - 1].connect(analyser);
-          analyser.connect(ctx.destination);
-          var freq = new Uint8Array(analyser.frequencyBinCount);
-          function readFrame(k) {
-            analyser.getByteFrequencyData(freq);
-            bandsFromByteData(freq, sampleRate, out, k * BANDS);
-          }
-          for (var k = 1; k < frameCount; k++) {
-            (function (frame) {
-              ctx.suspend(frame / 60).then(function () {
-                readFrame(frame);
-                return ctx.resume();
-              });
-            })(k);
-          }
-          src.start(0, 0, duration);
-          return ctx.startRendering().then(function () {
-            readFrame(frameCount - 1);
-            return { frames: out, frameCount: frameCount, hopSec: 1 / 60 };
-          });
-        }
-        function analyzeTrackSpectrum(tr) {
-          return new Promise(function (resolve, reject) {
-            // Very large files would decode to hundreds of MB of PCM on
-            // the phone; skip analysis (flat visualizer + note) instead
-            // of risking memory pressure that could kill playback.
-            if (!tr.file || tr.file.size > 80 * 1024 * 1024) { reject(new Error("too large")); return; }
-            var AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-            if (!AC || !tr.file.arrayBuffer) { reject(new Error("unsupported")); return; }
-            tr.file.arrayBuffer().then(function (buf) {
-              // 48kHz: the sample rate the iPhone AudioContext (and
-              // therefore the original analyser) runs at.
-              var ctx = new AC(1, 1, 48000);
-              return ctx.decodeAudioData(buf);
-            }).then(function (decoded) {
-              return renderOriginalVisualizer(decoded).catch(function () {
-                // Fallback for engines without offline suspend: the
-                // frame-for-frame replica over mono samples.
-                var maxSamples = Math.floor(decoded.sampleRate * 20 * 60);
-                var len = Math.min(decoded.length, maxSamples);
-                var mono = new Float32Array(len);
-                for (var ch = 0; ch < decoded.numberOfChannels; ch++) {
-                  var data = decoded.getChannelData(ch);
-                  for (var i = 0; i < len; i++) mono[i] += data[i] / decoded.numberOfChannels;
-                }
-                var spec = computeSpectrumFrames(mono, decoded.sampleRate);
-                mono = null;
-                return new Promise(function (res2) {
-                  (function chunk() {
-                    if (tracks.indexOf(tr) === -1) { res2(null); return; }
-                    var deadline = Date.now() + 8, done = false;
-                    while (!done && Date.now() < deadline) done = spec.step(8);
-                    if (done) res2({ frames: spec.frames, frameCount: spec.frameCount, hopSec: spec.hopSec });
-                    else setTimeout(chunk, 0);
-                  })();
-                });
-              });
-            }).then(function (spec) {
-              if (spec && tracks.indexOf(tr) !== -1) {
-                tr.vizFrames = spec.frames;
-                tr.vizFrameCount = spec.frameCount;
-                tr.vizHopSec = spec.hopSec;
-              }
-              resolve();
-            }, reject);
-          });
-        }
-        // Real band targets for the current playback position (iOS).
-        function offlineBandTargets(targets) {
-          var tr = current >= 0 ? tracks[current] : null;
-          if (!tr || !tr.vizFrames || audio.paused) return false;
-          // Latest frame at or before the playback position, taken
-          // as-is: the analyser handed drawViz a fresh target every
-          // animation frame, never an interpolated one.
-          var f0 = Math.max(0, Math.min(tr.vizFrameCount - 1,
-            Math.floor((audio.currentTime || 0) / tr.vizHopSec)));
-          for (var b = 0; b < BANDS; b++) {
-            var v = tr.vizFrames[f0 * BANDS + b] / 255;
-            var tilt = 0.92 + 0.22 * (b / (BANDS - 1));
-            targets[b] = Math.min(0.92, Math.pow(Math.min(1, v * tilt), 1.5) * 0.92);
-          }
-          return true;
-        }
-
         /* ---------------- Visualizer drawing ---------------- */
         var darkMode = window.matchMedia("(prefers-color-scheme: dark)");
         function resizeOne(c, g) {
@@ -2091,27 +1726,13 @@ var ConvCodecs = (function () {
           g.closePath();
         }
 
-        var vizIdle = false;
         function drawViz() {
-          var anyPlaying = current >= 0 && (!audio.paused || (fade && decks && !decks[fade.toDeck].el.paused));
-          if (!anyPlaying && vizIdle && !fsOpen) {
-            // Settled and paused: poll slowly instead of burning battery
-            // repainting a still visualizer at 60fps.
-            setTimeout(drawViz, 250);
-            return;
-          }
           requestAnimationFrame(drawViz);
           if (!canvas.clientWidth) return;
 
           var playing = actx && analyser && current >= 0 && (!audio.paused || (fade && decks && !decks[fade.toDeck].el.paused));
           var targets = new Array(BANDS).fill(0);
 
-          if (!playing && current >= 0 && !audio.paused) {
-            // iOS direct playback: real precomputed spectrum for this
-            // exact playback position. Until analysis is ready (or if
-            // it failed) the bars stay honestly flat — no fake wave.
-            offlineBandTargets(targets);
-          }
           if (playing) {
             analyser.getByteFrequencyData(freqData);
             var binHz = actx.sampleRate / analyser.fftSize;
@@ -2148,8 +1769,6 @@ var ConvCodecs = (function () {
           }
           flowPhase += 0.05;
           flowTime += 1 / 60;
-          vizIdle = !anyPlaying && bandVals.every(function (v) { return v < 0.002; }) &&
-            bandPeaks.every(function (v) { return v < 0.002; });
           updateSiri();
 
           paintViz(canvas, ctx2d);
@@ -2955,209 +2574,6 @@ var ConvCodecs = (function () {
           }
         }
 
-
-        /* ---------------- Library persistence (IndexedDB) ----------------
-           Tracks (the audio Blob itself + metadata) and player state
-           (playlist order, current track, playback position, settings)
-           are stored on this device only, so closing and reopening the
-           browser brings the library back exactly where it was. Nothing
-           is uploaded. If storage is full or unavailable the track still
-           plays for this session and the user is told it was not saved. */
-        var LIB_DB = "musicplayer_library_v1";
-        var libDbPromise = null;
-        var libRestoring = false;
-        var libSaveWarned = false;
-        function libDb() {
-          if (!("indexedDB" in window)) return Promise.reject(new Error("no indexedDB"));
-          if (libDbPromise) return libDbPromise;
-          libDbPromise = new Promise(function (resolve, reject) {
-            var req = indexedDB.open(LIB_DB, 1);
-            req.onupgradeneeded = function () {
-              var db = req.result;
-              if (!db.objectStoreNames.contains("tracks")) db.createObjectStore("tracks", { keyPath: "id" });
-              if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta", { keyPath: "key" });
-            };
-            req.onsuccess = function () { resolve(req.result); };
-            req.onerror = function () { libDbPromise = null; reject(req.error); };
-          });
-          return libDbPromise;
-        }
-        function libTx(store, mode, fn) {
-          return libDb().then(function (db) {
-            return new Promise(function (resolve, reject) {
-              var tx = db.transaction(store, mode);
-              var req = fn(tx.objectStore(store));
-              tx.oncomplete = function () { resolve(req && req.result); };
-              tx.onerror = function () { reject(tx.error); };
-              tx.onabort = function () { reject(tx.error || new Error("aborted")); };
-            });
-          });
-        }
-        function libWarnNotSaved() {
-          if (libSaveWarned) return;
-          libSaveWarned = true;
-          nowStatus.textContent = "Storage is full — this track plays now but was not saved";
-        }
-        function libSaveTrack(tr) {
-          if (!tr || !tr.storeId || !tr.file) return;
-          var rec = {
-            id: tr.storeId,
-            order: tracks.indexOf(tr),
-            name: tr.name, artist: tr.artist || "", fav: !!tr.fav,
-            lyrics: tr.lyrics || "", duration: tr.duration || null,
-            format: tr.format || "", size: tr.size || (tr.file && tr.file.size) || 0,
-            fileName: tr.fileName || (tr.file && tr.file.name) || tr.name,
-            mime: (tr.file && tr.file.type) || "",
-            blob: tr.file,
-            coverBlob: tr.coverBlob || null
-          };
-          libTx("tracks", "readwrite", function (st) { return st.put(rec); })
-            .catch(libWarnNotSaved);
-        }
-        function libDeleteTrack(tr) {
-          if (!tr || !tr.storeId) return;
-          libTx("tracks", "readwrite", function (st) { return st.delete(tr.storeId); })
-            .catch(function () {});
-        }
-        function libSaveMeta() {
-          if (libRestoring) return;
-          var cur = current >= 0 ? tracks[current] : null;
-          var meta = {
-            key: "state",
-            order: tracks.map(function (t) { return t.storeId; }),
-            currentId: cur ? cur.storeId : null,
-            position: cur && isFinite(audio.currentTime) ? audio.currentTime : 0,
-            settings: {
-              shuffle: shuffle, repeatMode: repeatMode, playRate: playRate,
-              volumeLevel: volumeLevel, crossfadeSec: crossfadeSec,
-              eqDb: eqDb.slice(), vizModeIdx: vizModeIdx, vizTheme: vizTheme,
-              coverColorsAuto: coverColorsAuto, favOnly: favOnly
-            }
-          };
-          libTx("meta", "readwrite", function (st) { return st.put(meta); })
-            .catch(function () {});
-        }
-        var libMetaTimer = null;
-        function libSaveMetaSoon() {
-          if (libMetaTimer) return;
-          libMetaTimer = setTimeout(function () { libMetaTimer = null; libSaveMeta(); }, 4000);
-        }
-        function libClearAll() {
-          libTx("tracks", "readwrite", function (st) { return st.clear(); }).catch(function () {});
-          libTx("meta", "readwrite", function (st) { return st.clear(); }).catch(function () {});
-        }
-        function libApplySettings(st) {
-          if (!st) return;
-          if (typeof st.shuffle === "boolean") {
-            shuffle = st.shuffle;
-            shuffleBtn.classList.toggle("active", shuffle);
-            shuffleBtn.setAttribute("aria-pressed", String(shuffle));
-          }
-          if (st.repeatMode === "off" || st.repeatMode === "all" || st.repeatMode === "one") {
-            repeatMode = st.repeatMode;
-            repeatBtn.classList.toggle("active", repeatMode !== "off");
-            repeatBtn.setAttribute("aria-pressed", String(repeatMode !== "off"));
-            repeatIcon.classList.toggle("hidden", repeatMode === "one");
-            repeatOneIcon.classList.toggle("hidden", repeatMode !== "one");
-            repeatBtn.title = repeatMode === "off" ? "Repeat: off" : repeatMode === "all" ? "Repeat: all" : "Repeat: one";
-          }
-          if (typeof st.playRate === "number" && st.playRate > 0) {
-            playRate = st.playRate;
-            deckEls.forEach(function (el) { el.playbackRate = playRate; });
-            document.getElementById("speedVal").textContent = playRate + "x";
-            var box = document.getElementById("speedChips");
-            if (box) Array.prototype.forEach.call(box.children, function (c) {
-              c.classList.toggle("active", Number(c.dataset.speed) === playRate);
-            });
-          }
-          if (typeof st.volumeLevel === "number") {
-            vol.value = Math.round(Math.max(0, Math.min(1, st.volumeLevel)) * 100);
-            setVol(Number(vol.value));
-          }
-          if (!isIOS && typeof st.crossfadeSec === "number") {
-            xfade.value = st.crossfadeSec;
-            setXfade(st.crossfadeSec);
-          }
-          if (Array.isArray(st.eqDb) && st.eqDb.length === 5) setEq(st.eqDb.slice(), null);
-          if (typeof st.vizModeIdx === "number" && VIZ_MODES[st.vizModeIdx]) {
-            vizModeIdx = st.vizModeIdx;
-            vizMode = VIZ_MODES[vizModeIdx].id;
-            syncVizModeLabels();
-          }
-          if (typeof st.vizTheme === "string") vizTheme = st.vizTheme;
-          if (typeof st.coverColorsAuto === "boolean") coverColorsAuto = st.coverColorsAuto;
-          syncThemeChips();
-          if (typeof st.favOnly === "boolean") setFavOnly(st.favOnly);
-        }
-        function libRestore() {
-          libRestoring = true;
-          Promise.all([
-            libTx("tracks", "readonly", function (st) { return st.getAll(); }),
-            libTx("meta", "readonly", function (st) { return st.get("state"); })
-          ]).then(function (res) {
-            var recs = res[0] || [], meta = res[1] || null;
-            if (meta && meta.settings) libApplySettings(meta.settings);
-            if (!recs.length) { libRestoring = false; return; }
-            var orderIds = meta && Array.isArray(meta.order) ? meta.order : [];
-            recs.sort(function (a, b) {
-              var ia = orderIds.indexOf(a.id), ib = orderIds.indexOf(b.id);
-              if (ia === -1) ia = 100000 + (a.order || 0);
-              if (ib === -1) ib = 100000 + (b.order || 0);
-              return ia - ib;
-            });
-            recs.forEach(function (rec) {
-              if (!rec.blob) return;
-              var file = rec.blob;
-              try {
-                if (typeof File !== "undefined" && !(file instanceof File)) {
-                  file = new File([rec.blob], rec.fileName || rec.name || "track", { type: rec.mime || rec.blob.type || "" });
-                }
-              } catch (e) { file = rec.blob; }
-              var tr = {
-                id: idSeq++, storeId: rec.id, name: rec.name || "Track",
-                artist: rec.artist || "", url: URL.createObjectURL(file),
-                duration: rec.duration || null, file: file,
-                fileName: rec.fileName || "", size: rec.size || file.size || 0,
-                format: rec.format || "", fav: !!rec.fav,
-                cover: rec.coverBlob ? URL.createObjectURL(rec.coverBlob) : null,
-                coverBlob: rec.coverBlob || null, lyrics: rec.lyrics || ""
-              };
-              tracks.push(tr);
-              queueVizAnalysis(tr);
-            });
-            libRestoring = false;
-            if (!tracks.length) { renderPlaylist(); updatePlayUI(); return; }
-            var idx = 0;
-            if (meta && meta.currentId) {
-              for (var i = 0; i < tracks.length; i++) {
-                if (tracks[i].storeId === meta.currentId) { idx = i; break; }
-              }
-            }
-            selectTrack(idx, false);
-            var pos = meta && typeof meta.position === "number" ? meta.position : 0;
-            if (pos > 1) {
-              var seekTo = function () {
-                try {
-                  if (isFinite(audio.duration) && audio.duration > 0) {
-                    audio.currentTime = Math.min(pos, Math.max(0, audio.duration - 0.5));
-                  } else audio.currentTime = pos;
-                } catch (e) {}
-                tCur.textContent = fmtTime(audio.currentTime || pos);
-                if (isFinite(audio.duration) && audio.duration > 0) {
-                  var p = Math.round((audio.currentTime || pos) / audio.duration * 1000);
-                  seek.value = p; paintRange(seek, p / 10);
-                }
-              };
-              if (audio.readyState >= 1) seekTo();
-              else audio.addEventListener("loadedmetadata", seekTo, { once: true });
-            }
-          }).catch(function () { libRestoring = false; });
-        }
-        window.addEventListener("pagehide", libSaveMeta);
-        document.addEventListener("visibilitychange", function () {
-          if (document.visibilityState === "hidden") libSaveMeta();
-        });
-
         /* ---------------- Track management ---------------- */
         function addFiles(fileList) {
           var added = 0;
@@ -3166,23 +2582,19 @@ var ConvCodecs = (function () {
             var url = URL.createObjectURL(f);
             var ext = /\.([A-Za-z0-9]+)$/.exec(f.name);
             var tr = {
-              id: idSeq++, storeId: "t" + Date.now().toString(36) + "-" + (idSeq) + "-" + Math.random().toString(36).slice(2, 8),
-              name: prettyName(f.name), artist: "", url: url, duration: null,
-              file: f, fileName: f.name, size: f.size, format: ext ? ext[1].toUpperCase() : "",
-              fav: false, cover: null, coverBlob: null, lyrics: ""
+              id: idSeq++, name: prettyName(f.name), artist: "", url: url, duration: null,
+              file: f, size: f.size, format: ext ? ext[1].toUpperCase() : "",
+              fav: false, cover: null, lyrics: ""
             };
             tracks.push(tr);
             added++;
-            libSaveTrack(tr);
             parseTags(tr, f);
-            queueVizAnalysis(tr);
             // probe duration
             var probe = new Audio();
             probe.preload = "metadata";
             probe.src = url;
             probe.addEventListener("loadedmetadata", function () {
               tr.duration = probe.duration;
-              libSaveTrack(tr);
               var row = playlistEl.querySelector('[data-idx="' + tracks.indexOf(tr) + '"]');
               if (row) row.querySelector(".dur").textContent = fmtTime(tr.duration);
               probe.src = "";
@@ -3190,14 +2602,11 @@ var ConvCodecs = (function () {
           });
           renderPlaylist();
           if (added && current === -1) selectTrack(0, false);
-          libSaveMeta();
         }
 
         function removeTrack(i) {
           if (fade) finishFade(true);
           var wasCurrent = i === current;
-          var wasPlaying = wasCurrent && !audio.paused;
-          libDeleteTrack(tracks[i]);
           URL.revokeObjectURL(tracks[i].url);
           if (tracks[i].cover) URL.revokeObjectURL(tracks[i].cover);
           tracks.splice(i, 1);
@@ -3205,16 +2614,13 @@ var ConvCodecs = (function () {
             audio.pause(); audio.removeAttribute("src"); audio.load();
             current = -1;
             updateNowPlaying();
-            if (tracks.length) { selectTrack(Math.min(i, tracks.length - 1), wasPlaying); }
-            else { tCur.textContent = fmtTime(0); tDur.textContent = fmtTime(0); seek.value = 0; paintRange(seek, 0); }
+            if (tracks.length) { selectTrack(Math.min(i, tracks.length - 1), true); }
           } else if (i < current) current--;
           renderPlaylist();
           updatePlayUI();
-          libSaveMeta();
         }
 
         function clearAll() {
-          libClearAll();
           if (fade) { clearTimeout(fade.timer); fade = null; }
           tracks.forEach(function (t) { URL.revokeObjectURL(t.url); if (t.cover) URL.revokeObjectURL(t.cover); });
           tracks = []; current = -1; autoFadeTrackId = null;
@@ -3226,8 +2632,6 @@ var ConvCodecs = (function () {
             });
           }
           bandVals.fill(0); bandPeaks.fill(0);
-          tCur.textContent = fmtTime(0); tDur.textContent = fmtTime(0); seek.value = 0; paintRange(seek, 0);
-          if ("mediaSession" in navigator) { try { navigator.mediaSession.metadata = null; } catch (e) {} }
           renderPlaylist(); updateNowPlaying(); updatePlayUI();
         }
 
@@ -3248,10 +2652,8 @@ var ConvCodecs = (function () {
           }
           audio.src = tracks[i].url;
           audio.playbackRate = playRate;
-          queueVizAnalysis(tracks[i]);
           updateNowPlaying();
           renderPlaylist();
-          libSaveMeta();
           if (autoplay) playAudio();
           else updatePlayUI();
         }
@@ -3267,9 +2669,7 @@ var ConvCodecs = (function () {
         // has "unlocked" it, so prime the idle deck once from a
         // gesture-driven play; its gain is 0, so this stays silent.
         function primeInactiveDeck() {
-          // Desktop only: on iOS there is no gain node to keep the primed
-          // deck silent, and crossfade is off there anyway.
-          if (isIOS || deckPrimed || current < 0 || !tracks[current]) return;
+          if (deckPrimed || current < 0 || !tracks[current]) return;
           deckPrimed = true;
           var other = deckEls[1 - activeDeck];
           try {
@@ -3299,7 +2699,6 @@ var ConvCodecs = (function () {
         function computeNextIndex(auto) {
           if (!tracks.length) return -1;
           if (shuffle && tracks.length > 1) {
-            if (auto && repeatMode === "off" && current >= tracks.length - 1) return -1;
             var n;
             do { n = Math.floor(Math.random() * tracks.length); } while (n === current);
             return n;
@@ -3461,31 +2860,10 @@ var ConvCodecs = (function () {
 
         function updatePlayUI() {
           var playing = !audio.paused && current >= 0;
-          if (playing) acquireWakeLock(); else releaseWakeLock();
-          syncVizNote();
-          if ("mediaSession" in navigator) {
-            try { navigator.mediaSession.playbackState = playing ? "playing" : (current >= 0 ? "paused" : "none"); } catch (e) {}
-          }
           playIcon.classList.toggle("hidden", playing);
           pauseIcon.classList.toggle("hidden", !playing);
           updateNowPlaying();
           refreshCurrentRow();
-        }
-
-        var lastPosSync = 0;
-        function syncPositionState() {
-          if (!("mediaSession" in navigator) || !navigator.mediaSession.setPositionState) return;
-          if (!isFinite(audio.duration) || audio.duration <= 0) return;
-          var nowMs = Date.now();
-          if (nowMs - lastPosSync < 1000) return;
-          lastPosSync = nowMs;
-          try {
-            navigator.mediaSession.setPositionState({
-              duration: audio.duration,
-              playbackRate: audio.playbackRate || 1,
-              position: Math.min(audio.currentTime || 0, audio.duration)
-            });
-          } catch (e) {}
         }
 
         /* ---------------- Events ---------------- */
@@ -3554,7 +2932,6 @@ var ConvCodecs = (function () {
           shuffle = !shuffle;
           shuffleBtn.classList.toggle("active", shuffle);
           shuffleBtn.setAttribute("aria-pressed", String(shuffle));
-          libSaveMeta();
         });
 
         repeatBtn.addEventListener("click", function () {
@@ -3564,19 +2941,11 @@ var ConvCodecs = (function () {
           repeatIcon.classList.toggle("hidden", repeatMode === "one");
           repeatOneIcon.classList.toggle("hidden", repeatMode !== "one");
           repeatBtn.title = repeatMode === "off" ? "Repeat: off" : repeatMode === "all" ? "Repeat: all" : "Repeat: one";
-          libSaveMeta();
         });
 
         function attachDeckEvents(el) {
           el.addEventListener("play", function () { if (el === audio) updatePlayUI(); });
-          el.addEventListener("pause", function () { if (el === audio) { updatePlayUI(); libSaveMeta(); } });
-          el.addEventListener("error", function () {
-            if (el !== audio || current < 0 || !el.getAttribute("src")) return;
-            nowStatus.textContent = "This file could not be played on this device";
-            var n = computeNextIndex(true);
-            if (n >= 0 && n !== current) setTimeout(function () { selectTrack(n, true); }, 600);
-            else updatePlayUI();
-          });
+          el.addEventListener("pause", function () { if (el === audio) updatePlayUI(); });
           el.addEventListener("ended", function () {
             if (el !== audio || fade) return;
             next(true);
@@ -3585,7 +2954,7 @@ var ConvCodecs = (function () {
             var idx = el === audio ? current
               : (fade && decks && el === decks[fade.toDeck].el ? fade.toIndex : -1);
             if (idx >= 0 && tracks[idx] && !tracks[idx].duration) tracks[idx].duration = el.duration;
-            if (el === audio) { tDur.textContent = fmtTime(el.duration); lastPosSync = 0; syncPositionState(); }
+            if (el === audio) tDur.textContent = fmtTime(el.duration);
           });
           el.addEventListener("timeupdate", function () {
             if (el !== audio) return;
@@ -3595,8 +2964,6 @@ var ConvCodecs = (function () {
               seek.value = p;
               paintRange(seek, p / 10);
             }
-            syncPositionState();
-            libSaveMetaSoon();
             maybeAutoCrossfade();
           });
         }
@@ -3635,7 +3002,6 @@ var ConvCodecs = (function () {
         seek.addEventListener("change", function () {
           if (isFinite(audio.duration) && audio.duration > 0) audio.currentTime = seek.value / 1000 * audio.duration;
           seeking = false;
-          libSaveMeta();
         });
 
         function setVol(v) {
@@ -3643,7 +3009,7 @@ var ConvCodecs = (function () {
           // Keep the element itself at full volume and control loudness with
           // the gain node — iOS Safari ignores element volume changes, which
           // is why the slider used to do nothing on iPhone.
-          audio.volume = isIOS ? volumeLevel : 1;
+          audio.volume = 1;
           if (masterGain && actx) {
             // Perceptual curve: finer control at low volumes, smooth ramp.
             masterGain.gain.setTargetAtTime(Math.pow(volumeLevel, 1.6), actx.currentTime, 0.03);
@@ -3652,31 +3018,20 @@ var ConvCodecs = (function () {
           document.getElementById("volIcon").classList.toggle("hidden", v === 0);
           document.getElementById("muteIcon").classList.toggle("hidden", v !== 0);
         }
-        vol.addEventListener("input", function () { setVol(Number(vol.value)); libSaveMetaSoon(); });
+        vol.addEventListener("input", function () { setVol(Number(vol.value)); });
         document.getElementById("muteBtn").addEventListener("click", function () {
           if (Number(vol.value) > 0) { vol.dataset.prev = vol.value; vol.value = 0; }
           else { vol.value = vol.dataset.prev || 90; }
           setVol(Number(vol.value));
         });
         setVol(90);
-        if (isIOS) {
-          // These controls only work through the desktop Web Audio
-          // graph; on iPhone they would do nothing, so hide them
-          // instead of letting the user drag dead sliders. Volume is
-          // the phone buttons; playback stays direct for background.
-          ["volRow", "xfRow", "eqHead", "eqBody", "eqDivider"].forEach(function (id) {
-            var el = document.getElementById(id);
-            if (el) el.classList.add("hidden");
-          });
-          crossfadeSec = 0;
-        }
 
         function setXfade(v) {
           crossfadeSec = v;
           xfadeVal.textContent = v === 0 ? "Off" : v + " sec";
           paintRange(xfade, v / 12 * 100);
         }
-        xfade.addEventListener("input", function () { setXfade(Number(xfade.value)); libSaveMetaSoon(); });
+        xfade.addEventListener("input", function () { setXfade(Number(xfade.value)); });
         setXfade(4);
 
         // drag & drop (desktop)
@@ -3692,7 +3047,7 @@ var ConvCodecs = (function () {
 
         // keyboard shortcuts
         document.addEventListener("keydown", function (e) {
-          if (e.target && e.target.tagName === "INPUT") return;
+          if (e.target && (e.target.tagName === "INPUT" && e.target.type !== "range")) return;
           if (e.code === "Space" && e.target === document.body) { e.preventDefault(); togglePlay(); }
           else if (e.code === "ArrowLeft") { audio.currentTime = Math.max(0, audio.currentTime - 5); }
           else if (e.code === "ArrowRight") { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5); }
@@ -3701,22 +3056,12 @@ var ConvCodecs = (function () {
         // Media Session handlers (lock-screen controls)
         if ("mediaSession" in navigator) {
           try {
-            navigator.mediaSession.setActionHandler("play", function () { if (fade && fade.paused) resumeFade(); else playAudio(); });
-            navigator.mediaSession.setActionHandler("pause", function () { if (fade && !fade.paused) pauseFade(); else audio.pause(); });
+            navigator.mediaSession.setActionHandler("play", function () { playAudio(); });
+            navigator.mediaSession.setActionHandler("pause", function () { audio.pause(); });
             navigator.mediaSession.setActionHandler("nexttrack", function () { next(false); });
             navigator.mediaSession.setActionHandler("previoustrack", function () { prev(); });
             navigator.mediaSession.setActionHandler("seekto", function (d) {
-              if (d.seekTime != null) { audio.currentTime = d.seekTime; lastPosSync = 0; syncPositionState(); }
-            });
-            navigator.mediaSession.setActionHandler("seekbackward", function (d) {
-              audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10));
-            });
-            navigator.mediaSession.setActionHandler("seekforward", function (d) {
-              audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + (d.seekOffset || 10));
-            });
-            navigator.mediaSession.setActionHandler("stop", function () {
-              if (fade) finishFade(true);
-              audio.pause();
+              if (d.seekTime != null) audio.currentTime = d.seekTime;
             });
           } catch (e) {}
         }
@@ -3726,7 +3071,6 @@ var ConvCodecs = (function () {
           var tr = tracks[i];
           if (!tr) return;
           tr.fav = !tr.fav;
-          libSaveTrack(tr);
           renderPlaylist();
           if (i === current) updateNowPlaying();
         }
@@ -3748,7 +3092,6 @@ var ConvCodecs = (function () {
           tabAll.setAttribute("aria-selected", String(!on));
           tabFav.setAttribute("aria-selected", String(on));
           renderPlaylist();
-          if (!libRestoring) libSaveMeta();
         }
         tabAll.addEventListener("click", function () { setFavOnly(false); });
         tabFav.addEventListener("click", function () { setFavOnly(true); });
@@ -3792,7 +3135,6 @@ var ConvCodecs = (function () {
           vizTheme = id;
           coverColorsAuto = false; // picking a manual theme turns cover colors off
           syncThemeChips();
-          libSaveMeta();
         }
         function buildThemeChips(container) {
           if (!container) return;
@@ -3825,7 +3167,6 @@ var ConvCodecs = (function () {
             coverColorsAuto = !coverColorsAuto;
             syncThemeChips();
             refreshCoverPalette();
-            libSaveMeta();
           });
           container.appendChild(autoBtn);
         }
@@ -4006,7 +3347,6 @@ var ConvCodecs = (function () {
           Object.keys(eqPresetChips).forEach(function (k) {
             eqPresetChips[k].classList.toggle("active", k === presetName);
           });
-          if (presetName) libSaveMeta();
         }
         (function buildEq() {
           var box = document.getElementById("eqBands");
@@ -4023,7 +3363,6 @@ var ConvCodecs = (function () {
             inp.addEventListener("input", function () {
               eqDb[i] = Number(inp.value);
               applyEqBand(i);
-              libSaveMetaSoon();
               paintEqSlider(i);
               Object.keys(eqPresetChips).forEach(function (k) { eqPresetChips[k].classList.remove("active"); });
             });
@@ -4060,7 +3399,6 @@ var ConvCodecs = (function () {
               Array.prototype.forEach.call(box.children, function (c) {
                 c.classList.toggle("active", Number(c.dataset.speed) === v);
               });
-              libSaveMeta();
             });
             box.appendChild(chip);
           });
@@ -4338,9 +3676,8 @@ var ConvCodecs = (function () {
           if (tags.title) { tr.name = tags.title; changed = true; }
           if (tags.artist) { tr.artist = tags.artist; changed = true; }
           if (tags.lyrics) { tr.lyrics = tags.lyrics; changed = true; }
-          if (tags.coverBlob) { tr.coverBlob = tags.coverBlob; tr.cover = URL.createObjectURL(tags.coverBlob); changed = true; }
+          if (tags.coverBlob) { tr.cover = URL.createObjectURL(tags.coverBlob); changed = true; }
           if (!changed) return;
-          libSaveTrack(tr);
           updateRowMeta(tr);
           if (tracks[current] === tr) updateNowPlaying();
         }
@@ -4924,7 +4261,6 @@ var ConvCodecs = (function () {
 
         renderPlaylist();
         updatePlayUI();
-        libRestore();
       })();
     </script>
     <script>
