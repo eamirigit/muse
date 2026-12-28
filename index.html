@@ -1611,8 +1611,8 @@ var ConvCodecs = (function () {
         var bandVals = new Array(BANDS).fill(0);
         var bandPeaks = new Array(BANDS).fill(0);
         var peakHold = new Array(BANDS).fill(0);
-        // Extra-smoothed band copy + animation clock for the Flow mode, so
-        // its wave glides between frames instead of stepping with the bars.
+        // Extra-smoothed band copy + animation clock for the Pulse mode, so
+        // its field glides between frames instead of stepping with the bars.
         var flowSmooth = new Array(BANDS).fill(0);
         var flowPhase = 0, flowTime = 0;
 
@@ -1624,10 +1624,7 @@ var ConvCodecs = (function () {
           { id: "mirror", label: "Mirror" },
           { id: "wave", label: "Wave" },
           { id: "circle", label: "Circle" },
-          { id: "flow", label: "Flow" },
-          { id: "pulse", label: "Pulse" },
-          { id: "aurora", label: "Aurora" },
-          { id: "siri", label: "Siri" }
+          { id: "pulse", label: "Pulse" }
         ];
         var vizModeIdx = 0;
         var vizMode = "bars";
@@ -1816,7 +1813,6 @@ var ConvCodecs = (function () {
           }
           flowPhase += 0.05;
           flowTime += 1 / 60;
-          updateSiri();
 
           paintViz(canvas, ctx2d);
           if (fsOpen) paintViz(fsCanvas, fsCtx);
@@ -1832,10 +1828,7 @@ var ConvCodecs = (function () {
           g.fillRect(0, 0, w, h);
 
           if (vizMode === "circle") { paintCircleViz(g, w, h); return; }
-          if (vizMode === "flow") { paintFlowViz(g, w, h); return; }
           if (vizMode === "pulse") { paintPulseViz(g, w, h); return; }
-          if (vizMode === "aurora") { paintAuroraViz(g, w, h); return; }
-          if (vizMode === "siri") { paintSiriViz(g, w, h); return; }
 
           var slot = w / BANDS;
           var base = h - 6, maxH = h - 22;
@@ -1962,101 +1955,6 @@ var ConvCodecs = (function () {
           }
         }
 
-        // Flow colors: with a manual theme or Auto-from-cover active the
-        // strands take the player's own colors through bandColor(); under
-        // the default rainbow theme they run the reference look instead —
-        // electric blue on the left sweeping through violet to magenta.
-        function flowColor(u, light, alpha) {
-          if ((coverColorsAuto && coverBandColors) || vizTheme !== "rainbow") {
-            return bandColor(Math.round(u * (BANDS - 1)), light, alpha);
-          }
-          return "hsla(" + Math.round(218 + u * 88) + ",100%," + light + "%," + (alpha == null ? 1 : alpha) + ")";
-        }
-
-        // "Flow": dozens of thin layered strands forming one glowing wave
-        // band, symmetric around the center line. The strands are scaled
-        // copies of a smooth carrier whose local amplitude follows the
-        // (extra-smoothed) band energies, so loud passages throw tall
-        // lobes, quiet ones sink toward the center, and in silence the
-        // band settles to a thin, slowly breathing line. Inner strands
-        // are faint, the two edge strands glow white-hot, and the whole
-        // band pinches out to nothing at the left and right ends.
-        function paintFlowViz(g, w, h) {
-          var midY = h / 2;
-          var maxAmp = h * 0.44;
-          g.fillStyle = "#000000";
-          g.fillRect(0, 0, w, h);
-
-          var N = 96;
-          var disp = new Array(N);
-          var i, u;
-          for (i = 0; i < N; i++) {
-            u = i / (N - 1);
-            var p = u * (BANDS - 1);
-            var b0 = Math.floor(p), b1 = Math.min(BANDS - 1, b0 + 1), bf = p - b0;
-            bf = bf * bf * (3 - 2 * bf); // smoothstep between band centers
-            var e = flowSmooth[b0] * (1 - bf) + flowSmooth[b1] * bf;
-            // Gentle idle breathing keeps the band alive in silence.
-            var idle = 0.05 + 0.028 * Math.sin(flowTime * 0.9 + u * 5.2) * Math.sin(flowTime * 0.57 + u * 2.3);
-            var a = e + idle * (1 - Math.min(1, e * 3));
-            // Pinch the band to a point at both ends.
-            var taper = Math.pow(Math.sin(Math.PI * u), 0.38);
-            var ph = flowPhase + u * Math.PI * 2 * 3.1;
-            disp[i] = a * maxAmp * taper * (Math.sin(ph) + 0.32 * Math.sin(ph * 2.13 + 1.3)) / 1.32;
-          }
-          function strandPath(k) {
-            g.beginPath();
-            for (var j = 0; j < N; j++) {
-              var x = j / (N - 1) * w;
-              var y = midY + disp[j] * k;
-              if (j === 0) g.moveTo(x, y); else g.lineTo(x, y);
-            }
-          }
-          function hGrad(light, alpha) {
-            var gr = g.createLinearGradient(0, 0, w, 0);
-            for (var s2 = 0; s2 <= 6; s2++) gr.addColorStop(s2 / 6, flowColor(s2 / 6, light, alpha));
-            return gr;
-          }
-          // Soft volumetric body between the two edge strands.
-          g.beginPath();
-          for (i = 0; i < N; i++) {
-            var fx = i / (N - 1) * w;
-            if (i === 0) g.moveTo(fx, midY + disp[i]); else g.lineTo(fx, midY + disp[i]);
-          }
-          for (i = N - 1; i >= 0; i--) g.lineTo(i / (N - 1) * w, midY - disp[i]);
-          g.closePath();
-          g.fillStyle = hGrad(55, 0.15);
-          g.fill();
-          // The layered strands, faint inside and stronger toward the rim.
-          g.strokeStyle = hGrad(63, 1);
-          g.lineWidth = 1;
-          g.lineJoin = "round";
-          var L = 26;
-          for (var j2 = 0; j2 < L; j2++) {
-            var k = -1 + 2 * j2 / (L - 1);
-            g.globalAlpha = 0.05 + 0.30 * Math.pow(Math.abs(k), 2.2);
-            strandPath(k);
-            g.stroke();
-          }
-          // White-hot glowing edges.
-          g.strokeStyle = hGrad(88, 1);
-          g.lineWidth = 1.8;
-          g.shadowColor = flowColor(0.5, 62, 1);
-          g.shadowBlur = 16;
-          g.globalAlpha = 0.85;
-          strandPath(1);
-          g.stroke();
-          strandPath(-1);
-          g.stroke();
-          g.shadowBlur = 0;
-          // Faint bright spine along the center line.
-          g.globalAlpha = 0.25;
-          g.lineWidth = 1;
-          strandPath(0);
-          g.stroke();
-          g.globalAlpha = 1;
-        }
-
         // Pulse colors: under the default rainbow theme the columns run
         // the reference sweep — green into cyan, blue, violet, magenta,
         // then orange to yellow. With a manual theme or Auto-from-cover
@@ -2163,271 +2061,6 @@ var ConvCodecs = (function () {
           g.globalAlpha = 1;
         }
 
-        // Aurora colors: under the default rainbow theme the ribbons
-        // run the reference palette — violet on the left melting
-        // through blue into cyan. With a manual theme or
-        // Auto-from-cover active they take the player's own colors
-        // through bandColor(), like every other mode.
-        function auroraColor(u, light, alpha) {
-          if ((coverColorsAuto && coverBandColors) || vizTheme !== "rainbow") {
-            return bandColor(Math.round(u * (BANDS - 1)), light, alpha);
-          }
-          return "hsla(" + Math.round(262 - u * 74) + ",96%," + light + "%," + (alpha == null ? 1 : alpha) + ")";
-        }
-
-        // "Aurora": several wide, soft ribbons of light drifting
-        // horizontally across the center, overlapping and melting into
-        // each other. No hard edges anywhere: every ribbon is layered
-        // from a broad faint wash to a brighter core, and additive
-        // blending dissolves the colors together like polar light or
-        // luminous smoke. Each ribbon's amplitude, thickness and drift
-        // follow its own slice of the spectrum; in silence they all
-        // settle into a slow, dreamy sway along the center line.
-        function paintAuroraViz(g, w, h) {
-          var midY = h / 2;
-          g.fillStyle = "#000000";
-          g.fillRect(0, 0, w, h);
-          var N = 90, RIB = 5;
-          // Each ribbon feeds on the average energy of its own slice
-          // of the (extra-smoothed) bands.
-          var ribE = [];
-          for (var r = 0; r < RIB; r++) {
-            var lo = Math.floor(r * BANDS / RIB), hi = Math.floor((r + 1) * BANDS / RIB);
-            var sum = 0;
-            for (var b = lo; b < hi; b++) sum += flowSmooth[b];
-            ribE.push(hi > lo ? sum / (hi - lo) : 0);
-          }
-          g.globalCompositeOperation = "lighter";
-          for (var ri = RIB - 1; ri >= 0; ri--) {
-            var e = ribE[ri];
-            var drift = flowPhase * (0.35 + ri * 0.09) + ri * 1.7;
-            var sway = 0.35 + e * 1.15;
-            var thickBase = h * (0.030 + e * 0.075);
-            var yOff = (ri - (RIB - 1) / 2) * h * 0.016;
-            // Center line and half-thickness per sample point.
-            var cys = new Array(N), ths = new Array(N);
-            var j, u;
-            for (j = 0; j < N; j++) {
-              u = j / (N - 1);
-              var taper = Math.pow(Math.sin(Math.PI * u), 0.5);
-              cys[j] = midY + yOff
-                + Math.sin(drift + u * Math.PI * (2.2 + ri * 0.5)) * h * 0.085 * sway * taper
-                + Math.sin(drift * 1.6 + u * Math.PI * 5.1 + ri * 2.3) * h * 0.030 * sway * taper;
-              ths[j] = thickBase * (0.30 + 0.70 * taper) * (0.8 + 0.3 * Math.sin(drift * 0.7 + u * 4.0 + ri));
-            }
-            // Feathered layers: wide and faint outside, narrow and
-            // brighter at the core — the blur is in the layering.
-            var layers = [[1.9, 0.045], [1.25, 0.08], [0.62, 0.13]];
-            for (var li = 0; li < layers.length; li++) {
-              var tScale = layers[li][0], alpha = layers[li][1];
-              g.beginPath();
-              for (j = 0; j < N; j++) {
-                var x1 = j / (N - 1) * w;
-                if (j === 0) g.moveTo(x1, cys[j] - ths[j] * tScale);
-                else g.lineTo(x1, cys[j] - ths[j] * tScale);
-              }
-              for (j = N - 1; j >= 0; j--) {
-                g.lineTo(j / (N - 1) * w, cys[j] + ths[j] * tScale);
-              }
-              g.closePath();
-              var gr = g.createLinearGradient(0, 0, w, 0);
-              for (var s2 = 0; s2 <= 6; s2++) {
-                var gu = s2 / 6;
-                gr.addColorStop(gu, auroraColor((gu + ri * 0.16) % 1, ri === 2 ? 80 : 56, alpha));
-              }
-              g.fillStyle = gr;
-              g.fill();
-            }
-          }
-          g.globalCompositeOperation = "source-over";
-        }
-
-        /* ---------------- "Siri" (iOS 10 wave) ---------------- */
-        // A recreation of the classic Siri waveform (the iOS 9/10 look,
-        // as documented by the well-known SiriWave model): three color
-        // groups — blue, red/pink, green — plus a thin white support
-        // line, on a pure black background. Each group is the average of
-        // several sine curves with random amplitude, width, offset and
-        // speed, all multiplied by the global attenuation
-        // att(x) = (4 / (4 + x^2))^4, so the wave swells at the center
-        // and flattens to a straight line at both ends. Curves spawn and
-        // despawn over a soft lifecycle with fades, colors blend
-        // additively ('lighter') so intermediate hues appear where the
-        // groups overlap, and every group is also drawn mirrored
-        // (specular) below the center line. The amplitude is driven by
-        // the punchy per-band values (bandVals) rather than the extra-
-        // smoothed ones: a fast attack (~0.32) and slower release (~0.08)
-        // with a nonlinear energy curve make every beat visibly surge,
-        // each stretch of the wave is additionally scaled by the band
-        // that sits at its x position so individual frequencies push
-        // their own part of the wave up and down, and the phase speed
-        // rises with the energy. The peak displacement is a fixed
-        // fraction of the canvas height, so the wave fills the box the
-        // same way in portrait and landscape, inline and fullscreen;
-        // silence settles back to a nearly flat line breathing very
-        // gently. The colors are this style's own identity, so — unlike
-        // the other modes — it does not follow the player themes.
-        var SIRI_COLORS = [[15, 82, 169], [173, 57, 76], [48, 220, 155]];
-        function hslToRgb(h, s, l) { // h 0..360, s/l 0..100 -> [r, g, b] 0..255
-          s /= 100; l /= 100;
-          var c = (1 - Math.abs(2 * l - 1)) * s;
-          var x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-          var m = l - c / 2, r, g, b;
-          if (h < 60) { r = c; g = x; b = 0; }
-          else if (h < 120) { r = x; g = c; b = 0; }
-          else if (h < 180) { r = 0; g = c; b = x; }
-          else if (h < 240) { r = 0; g = x; b = c; }
-          else if (h < 300) { r = x; g = 0; b = c; }
-          else { r = c; g = 0; b = x; }
-          return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
-        }
-        // Siri colors: the classic blue/red/green, unless Auto-from-cover
-        // is on — then the three wave groups take three hues spread across
-        // the cover palette, like every other visualizer mode. (Siri used
-        // to ignore the cover theme entirely, so Auto-from-cover looked
-        // broken whenever Siri was the active mode.)
-        function siriColors() {
-          if (coverColorsAuto && coverBandColors) {
-            return [
-              hslToRgb(coverBandColors[3].h, coverBandColors[3].s, 62),
-              hslToRgb(coverBandColors[12].h, coverBandColors[12].s, 62),
-              hslToRgb(coverBandColors[20].h, coverBandColors[20].s, 62)
-            ];
-          }
-          return SIRI_COLORS;
-        }
-        var siriGroups = null;  // one curve array per color group
-        var siriWhite = null;   // support-line curves
-        var siriAmp = 0.08;     // reactive global amplitude, 0..1
-        var siriPhase = 0;      // phase clock; runs faster as energy rises
-        function siriCurve(now, stagger) {
-          return {
-            amp: 0.35 + Math.random() * 0.65,
-            width: 1.1 + Math.random() * 2.1,
-            speed: (0.35 + Math.random() * 0.85) * (Math.random() < 0.5 ? -1 : 1),
-            off: Math.random() * Math.PI * 2,
-            birth: now - (stagger ? Math.random() * 5 : 0),
-            life: 5 + Math.random() * 6
-          };
-        }
-        function siriWeight(c, now) {
-          var age = now - c.birth;
-          if (age <= 0 || age >= c.life) return 0;
-          var fadeIn = Math.min(1, age / 1.4);
-          var fadeOut = Math.min(1, (c.life - age) / 1.8);
-          return Math.min(fadeIn, fadeOut);
-        }
-        function updateSiri() {
-          if (!siriGroups) {
-            siriGroups = SIRI_COLORS.map(function () {
-              var arr = [];
-              for (var i = 0; i < 5; i++) arr.push(siriCurve(flowTime, true));
-              return arr;
-            });
-            siriWhite = [];
-            for (var wi = 0; wi < 3; wi++) siriWhite.push(siriCurve(flowTime, true));
-          }
-          // Global amplitude from the live per-band values. bandVals
-          // already attack fast, and the mapping is deliberately hot and
-          // nonlinear — overall energy plus a bass kick — so a beat
-          // throws the wave up instead of nudging it. Attack is quick,
-          // release gentler, so surges read as jumps, not flicker.
-          var sum = 0, bass = 0, b;
-          for (b = 0; b < BANDS; b++) sum += bandVals[b];
-          for (b = 0; b < 6; b++) bass += bandVals[b];
-          var energy = sum / BANDS, kick = bass / 6;
-          var drive = Math.min(1, Math.pow(energy, 1.3) * 2.6 + Math.pow(kick, 1.5) * 0.55);
-          var target = Math.min(1, 0.055 + 0.03 * Math.sin(flowTime * 0.7) + drive * 0.95);
-          if (target > siriAmp) siriAmp += (target - siriAmp) * 0.32;
-          else siriAmp += (target - siriAmp) * 0.08;
-          // The waves also travel faster while the music is loud.
-          siriPhase += (1 / 60) * (0.5 + drive * 1.7 + siriAmp * 0.4);
-          // Respawn dead curves with fresh random parameters.
-          function cycle(arr) {
-            for (var i = 0; i < arr.length; i++) {
-              if (flowTime - arr[i].birth >= arr[i].life) arr[i] = siriCurve(flowTime, false);
-            }
-          }
-          siriGroups.forEach(cycle);
-          cycle(siriWhite);
-        }
-        function siriGroupVal(curves, x, att) {
-          // Weighted average of the live curves (dividing by the curve
-          // count, as a plain sum would need, shrinks the result to a
-          // fraction of the available height); the slight boost past 1
-          // lets aligned curves throw real peaks.
-          var sum = 0, wsum = 0;
-          for (var i = 0; i < curves.length; i++) {
-            var c = curves[i], wgt = siriWeight(c, flowTime);
-            if (!wgt) continue;
-            sum += wgt * c.amp * Math.sin(x * c.width + c.off + siriPhase * c.speed);
-            wsum += wgt;
-          }
-          return att * (wsum > 0 ? sum / wsum : 0) * 1.12;
-        }
-        // Per-frequency push along the wave: the band whose frequency
-        // sits at this x position scales the height there, so each part
-        // of the wave jumps with its own frequency like the other
-        // visualizer styles do. Quiet bands keep a small floor so the
-        // wave never fully breaks apart.
-        function siriBandGain(u) {
-          var bf = u * (BANDS - 1), b0 = Math.floor(bf), fr = bf - b0;
-          var bl = bandVals[b0] * (1 - fr) + bandVals[Math.min(BANDS - 1, b0 + 1)] * fr;
-          return 0.45 + 1.0 * Math.pow(bl, 1.25);
-        }
-        function paintSiriViz(g, w, h) {
-          var midY = h / 2;
-          g.fillStyle = "#000000";
-          g.fillRect(0, 0, w, h);
-          if (!siriGroups) updateSiri();
-          // Peak reach is a fixed fraction of THIS canvas's height, so
-          // portrait and landscape (and inline vs fullscreen) fill
-          // their box to the same degree: at full amplitude the group
-          // peaks land around 40% of the height above/below center.
-          var maxA = h * 0.44 * siriAmp;
-          var cap = h * 0.49;
-          var N = 120, j, u, x, att;
-          var vals = new Array(N);
-          g.globalCompositeOperation = "lighter";
-          // Color groups: filled specular (mirrored) wave shapes.
-          var siriCols = siriColors();
-          for (var gi = 0; gi < siriCols.length; gi++) {
-            var curves = siriGroups[gi];
-            var gain = gi === 1 ? 0.92 : 1;
-            for (j = 0; j < N; j++) {
-              u = j / (N - 1); x = u * 4 - 2;
-              att = Math.pow(4 / (4 + x * x), 4);
-              var v = siriGroupVal(curves, x, att) * maxA * gain * siriBandGain(u);
-              vals[j] = v > cap ? cap : (v < -cap ? -cap : v);
-            }
-            g.beginPath();
-            for (j = 0; j < N; j++) {
-              var px = j / (N - 1) * w;
-              if (j === 0) g.moveTo(px, midY - vals[j]); else g.lineTo(px, midY - vals[j]);
-            }
-            for (j = N - 1; j >= 0; j--) g.lineTo(j / (N - 1) * w, midY + vals[j]);
-            g.closePath();
-            var col = siriCols[gi];
-            g.fillStyle = "rgba(" + col[0] + "," + col[1] + "," + col[2] + ",0.30)";
-            g.fill();
-          }
-          // White support line: a thin stroke from the same machinery.
-          for (j = 0; j < N; j++) {
-            u = j / (N - 1); x = u * 4 - 2;
-            att = Math.pow(4 / (4 + x * x), 4);
-            var wv = siriGroupVal(siriWhite, x, att) * maxA * siriBandGain(u);
-            vals[j] = wv > cap ? cap : (wv < -cap ? -cap : wv);
-          }
-          g.beginPath();
-          for (j = 0; j < N; j++) {
-            var wx = j / (N - 1) * w;
-            if (j === 0) g.moveTo(wx, midY - vals[j]); else g.lineTo(wx, midY - vals[j]);
-          }
-          g.strokeStyle = "rgba(255,255,255,0.55)";
-          g.lineWidth = 1.2;
-          g.stroke();
-          g.globalCompositeOperation = "source-over";
-        }
         resizeCanvas();
         requestAnimationFrame(drawViz);
 
