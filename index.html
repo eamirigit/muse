@@ -850,7 +850,7 @@
           <p>Tap the + button at the top to pick your music files (MP3, M4A, WAV, …) from your iPhone.<br />On a computer, you can also drag and drop files here.</p>
         </div>
         <ul class="playlist" id="playlist"></ul>
-        <p class="hint">Files play only on this device, in this page — nothing is sent anywhere. Closing the page clears the playlist.</p>
+        <p class="hint">Files play only on this device, in this page — nothing is sent anywhere. Your library is saved on this device and comes back when you reopen the page.</p>
       </section>
     </div>
 
@@ -2271,19 +2271,81 @@ var ConvCodecs = (function () {
           }
         }
 
+
+        /* ---------------- Library saving (IndexedDB, on-device only) ---------------- */
+        var LIB_DB = "music-library", LIB_STORE = "tracks";
+        function libKey(f) { return f.name + "::" + f.size; }
+        function libOpen(cb) {
+          try {
+            var req = indexedDB.open(LIB_DB, 1);
+            req.onupgradeneeded = function () {
+              if (!req.result.objectStoreNames.contains(LIB_STORE)) req.result.createObjectStore(LIB_STORE, { keyPath: "key" });
+            };
+            req.onsuccess = function () { cb(req.result); };
+            req.onerror = function () { cb(null); };
+            req.onblocked = function () { cb(null); };
+          } catch (e) { cb(null); }
+        }
+        function libTx(mode, run) {
+          libOpen(function (db) {
+            if (!db) return;
+            try {
+              var t = db.transaction(LIB_STORE, mode);
+              run(t.objectStore(LIB_STORE));
+              t.oncomplete = function () { db.close(); };
+              t.onerror = function () { db.close(); };
+            } catch (e) { db.close(); }
+          });
+        }
+        function libSave(tr, order) {
+          libTx("readwrite", function (store) {
+            store.put({ key: tr.libKey, fileName: tr.file.name, type: tr.file.type, size: tr.size, fav: !!tr.fav, order: order, blob: tr.file });
+          });
+        }
+        function libMeta(tr, patch) {
+          libTx("readwrite", function (store) {
+            var get = store.get(tr.libKey);
+            get.onsuccess = function () {
+              if (get.result) { for (var k in patch) get.result[k] = patch[k]; store.put(get.result); }
+            };
+          });
+        }
+        function libDelete(key) { libTx("readwrite", function (store) { store.delete(key); }); }
+        function libClear() { libTx("readwrite", function (store) { store.clear(); }); }
+        function libRestore() {
+          libTx("readonly", function (store) {
+            var get = store.getAll();
+            get.onsuccess = function () {
+              var recs = (get.result || []).filter(function (r) { return r && r.blob; })
+                .sort(function (a, b) { return a.order - b.order; });
+              if (!recs.length) return;
+              var files = recs.map(function (r) { return new File([r.blob], r.fileName, { type: r.type }); });
+              var before = tracks.length;
+              addFiles(files, true);
+              recs.forEach(function (r, i) {
+                var tr = tracks[before + i];
+                if (tr && r.fav) tr.fav = true;
+              });
+              renderPlaylist(); updateNowPlaying();
+            };
+          });
+        }
+
         /* ---------------- Track management ---------------- */
-        function addFiles(fileList) {
+        function addFiles(fileList, restoring) {
           var added = 0;
           Array.prototype.forEach.call(fileList, function (f) {
             if (f.type && f.type.indexOf("audio") !== 0 && !/\.(mp3|m4a|wav|flac|ogg|aac|opus)$/i.test(f.name)) return;
+            if (tracks.some(function (t) { return t.libKey === libKey(f); })) return;
             var url = URL.createObjectURL(f);
             var ext = /\.([A-Za-z0-9]+)$/.exec(f.name);
             var tr = {
               id: idSeq++, name: prettyName(f.name), artist: "", url: url, duration: null,
               file: f, size: f.size, format: ext ? ext[1].toUpperCase() : "",
-              fav: false, cover: null, lyrics: ""
+              fav: false, cover: null, lyrics: "", libKey: libKey(f)
             };
             tracks.push(tr);
+            if (!restoring) libSave(tr, tracks.length - 1);
             added++;
             parseTags(tr, f);
             // probe duration
@@ -2304,6 +2366,7 @@ var ConvCodecs = (function () {
         function removeTrack(i) {
           if (fade) finishFade(true);
           var wasCurrent = i === current;
+          libDelete(tracks[i].libKey);
           URL.revokeObjectURL(tracks[i].url);
           if (tracks[i].cover) URL.revokeObjectURL(tracks[i].cover);
           tracks.splice(i, 1);
@@ -2318,6 +2381,7 @@ var ConvCodecs = (function () {
         }
 
         function clearAll() {
+          libClear();
           if (fade) { clearTimeout(fade.timer); fade = null; }
           tracks.forEach(function (t) { URL.revokeObjectURL(t.url); if (t.cover) URL.revokeObjectURL(t.cover); });
           tracks = []; current = -1; autoFadeTrackId = null;
@@ -2977,6 +3041,7 @@ var ConvCodecs = (function () {
           var tr = tracks[i];
           if (!tr) return;
           tr.fav = !tr.fav;
+          libMeta(tr, { fav: tr.fav });
           renderPlaylist();
           if (i === current) updateNowPlaying();
         }
@@ -4169,6 +4234,7 @@ var ConvCodecs = (function () {
 
         renderPlaylist();
         updatePlayUI();
+        libRestore();
       })();
     </script>
     <script>
