@@ -2298,9 +2298,14 @@ var ConvCodecs = (function () {
           });
         }
         function libSave(tr, order) {
-          libTx("readwrite", function (store) {
-            store.put({ key: tr.libKey, fileName: tr.file.name, type: tr.file.type, size: tr.size, fav: !!tr.fav, order: order, blob: tr.file });
-          });
+          // Store raw bytes, not the File/Blob itself: iOS Safari's
+          // IndexedDB historically fails or loses Blob/File values,
+          // while ArrayBuffer round-trips reliably.
+          tr.file.arrayBuffer().then(function (buf) {
+            libTx("readwrite", function (store) {
+              store.put({ key: tr.libKey, fileName: tr.file.name, type: tr.file.type, size: tr.size, fav: !!tr.fav, order: order, data: buf });
+            });
+          }).catch(function () {});
         }
         function libMeta(tr, patch) {
           libTx("readwrite", function (store) {
@@ -2316,10 +2321,10 @@ var ConvCodecs = (function () {
           libTx("readonly", function (store) {
             var get = store.getAll();
             get.onsuccess = function () {
-              var recs = (get.result || []).filter(function (r) { return r && r.blob; })
+              var recs = (get.result || []).filter(function (r) { return r && (r.data || r.blob); })
                 .sort(function (a, b) { return a.order - b.order; });
               if (!recs.length) return;
-              var files = recs.map(function (r) { return new File([r.blob], r.fileName, { type: r.type }); });
+              var files = recs.map(function (r) { return new File([r.data || r.blob], r.fileName, { type: r.type }); });
               var before = tracks.length;
               addFiles(files, true);
               recs.forEach(function (r, i) {
