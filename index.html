@@ -495,6 +495,10 @@
       .eq-row .f { font-size: .82rem; font-weight: 700; font-variant-numeric: tabular-nums; }
       .eq-row .db { font-size: .78rem; color: var(--ink-soft); text-align: right; font-variant-numeric: tabular-nums; }
       .eq-row input { width: 100%; }
+      .fx-row { margin-top: 14px; display: flex; align-items: center; gap: 10px; }
+      .fx-row .fx-lbl { font-size: .85rem; font-weight: 700; }
+      .fx-row .fx-hint { font-size: .75rem; color: var(--ink-soft); }
+      .fx-toggle { margin-inline-start: auto; }
 
       /* ---------- Converter ---------- */
       .conv-drop {
@@ -755,6 +759,11 @@
             </div>
             <div class="chips" id="eqPresets"></div>
             <div class="eq-bands" id="eqBands"></div>
+            <div class="fx-row">
+              <span class="fx-lbl">8D Effect</span>
+              <span class="fx-hint">headphones</span>
+              <button class="chip fx-toggle" id="eightDToggle" aria-pressed="false">OFF</button>
+            </div>
           </div>
         </div>
         <div class="panel-div"></div>
@@ -1602,11 +1611,13 @@ var ConvCodecs = (function () {
         var searchQuery = "";          // playlist search filter (lowercase)
         var favOnly = false;           // playlist shows favorites only
         var eqDb = [0, 0, 0, 0, 0];    // EQ gains per band, dB
+        var eightDOn = false;          // 8D rotation effect, off by default
         var HEART_SVG = '<svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
 
         /* ---------------- Web Audio graph ---------------- */
         var actx = null, analyser = null, masterGain = null, decks = null, freqData = null, bandEdges = null;
         var eqIn = null, eqFilters = [];
+        var fxPanner = null, fxLfoGain = null, fxDry = null, fxRevGain = null;
         var volumeLevel = 0.9; // 0..1, applied through the gain node (see setVol)
         var bandVals = new Array(BANDS).fill(0);
         var bandPeaks = new Array(BANDS).fill(0);
@@ -1701,7 +1712,35 @@ var ConvCodecs = (function () {
           });
           eqIn.connect(eqFilters[0]);
           for (var ei = 0; ei < eqFilters.length - 1; ei++) eqFilters[ei].connect(eqFilters[ei + 1]);
-          eqFilters[eqFilters.length - 1].connect(analyser);
+          // 8D effect sits after the EQ, before the analyser: a slow LFO
+          // sweeps a stereo panner left<->right (the rotation) with a touch
+          // of generated reverb for space. Depth/wet ramp from 0, so with
+          // the toggle off the signal passes through untouched.
+          var eqOut = eqFilters[eqFilters.length - 1];
+          fxDry = actx.createGain(); fxDry.gain.value = 1;
+          if (actx.createStereoPanner) {
+            fxPanner = actx.createStereoPanner(); fxPanner.pan.value = 0;
+            var lfo = actx.createOscillator(); lfo.type = "sine"; lfo.frequency.value = 0.09;
+            fxLfoGain = actx.createGain(); fxLfoGain.gain.value = 0;
+            lfo.connect(fxLfoGain); fxLfoGain.connect(fxPanner.pan); lfo.start();
+            eqOut.connect(fxPanner); fxPanner.connect(fxDry);
+          } else {
+            eqOut.connect(fxDry);
+          }
+          fxDry.connect(analyser);
+          try {
+            var conv = actx.createConvolver();
+            var irLen = Math.floor(actx.sampleRate * 1.8);
+            var ir = actx.createBuffer(2, irLen, actx.sampleRate);
+            for (var ch = 0; ch < 2; ch++) {
+              var d = ir.getChannelData(ch);
+              for (var si = 0; si < irLen; si++) d[si] = (Math.random() * 2 - 1) * Math.pow(1 - si / irLen, 2.6);
+            }
+            conv.buffer = ir;
+            fxRevGain = actx.createGain(); fxRevGain.gain.value = 0;
+            eqOut.connect(conv); conv.connect(fxRevGain); fxRevGain.connect(analyser);
+          } catch (e) { fxRevGain = null; }
+          applyEightD(true);
           decks = deckEls.map(function (el, idx) {
             var src = actx.createMediaElementSource(el);
             var g = actx.createGain();
@@ -3288,6 +3327,27 @@ var ConvCodecs = (function () {
             eqPresetChips[name] = chip;
           });
           document.getElementById("eqReset").addEventListener("click", function () { setEq(EQ_PRESETS.Flat, "Flat"); });
+        })();
+
+        /* ---------------- 8D effect toggle ---------------- */
+        function applyEightD(instant) {
+          if (!actx) return;
+          var t = actx.currentTime, tc = instant ? 0.01 : 0.6;
+          if (fxLfoGain) fxLfoGain.gain.setTargetAtTime(eightDOn ? 0.85 : 0, t, tc);
+          if (fxRevGain) fxRevGain.gain.setTargetAtTime(eightDOn ? 0.16 : 0, t, tc);
+          if (fxDry) fxDry.gain.setTargetAtTime(eightDOn ? 0.94 : 1, t, tc);
+        }
+        (function buildEightD() {
+          var btn = document.getElementById("eightDToggle");
+          if (!btn) return;
+          btn.addEventListener("click", function () {
+            eightDOn = !eightDOn;
+            btn.textContent = eightDOn ? "ON" : "OFF";
+            btn.classList.toggle("active", eightDOn);
+            btn.setAttribute("aria-pressed", eightDOn ? "true" : "false");
+            if (actx && actx.state === "suspended") actx.resume();
+            applyEightD(false);
+          });
         })();
 
         /* ---------------- Playback speed UI ---------------- */
