@@ -226,9 +226,9 @@
         transition: opacity .45s ease;
       }
       /* The whole glass control set auto-hides a few seconds after the
-         last touch; one tap anywhere brings it back. While hidden it
-         neither shows nor intercepts touches, so that first tap only
-         reveals the controls and never presses one. */
+         last touch; a tap on the visualizer toggles it (show/hide).
+         While hidden it neither shows nor intercepts touches, so that
+         tap only reveals the controls and never presses one. */
       .viz-fs.ui-hidden .viz-fs-head,
       .viz-fs.ui-hidden .theme-wrap { opacity: 0; pointer-events: none; }
       .viz-fs-head .t { font-size: .92rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2143,14 +2143,23 @@ var ConvCodecs = (function () {
 
         document.getElementById("vizFsBtn").addEventListener("click", openVizFs);
         document.getElementById("vizFsClose").addEventListener("click", closeVizFs);
-        // One tap anywhere in fullscreen only brings the exit button
-        // back (and restarts its auto-hide); it never exits by itself.
-        // While hidden the button has pointer-events:none, so that tap
-        // cannot land on it.
+        // Tap on the visualizer toggles the control set: hidden -> show
+        // (auto-hide restarts), visible -> hide at once. Taps on the
+        // controls themselves only restart the auto-hide timer and never
+        // toggle-hide. While hidden the controls have pointer-events:none,
+        // so that tap cannot land on one. It never exits by itself.
         fsOverlay.addEventListener("pointerdown", function (e) {
           if (!fsOpen) return;
-          if (e.target.closest && e.target.closest("#vizFsClose")) return;
-          showFsUi();
+          if (e.target.closest && e.target.closest(".viz-fs-head, .theme-wrap")) {
+            showFsUi();
+            return;
+          }
+          if (fsOverlay.classList.contains("ui-hidden")) {
+            showFsUi();
+          } else {
+            if (fsUiTimer) { clearTimeout(fsUiTimer); fsUiTimer = null; }
+            fsOverlay.classList.add("ui-hidden");
+          }
         });
         fsRotateBtn.addEventListener("click", function () { setFsRotated(!fsRotated); });
         document.addEventListener("fullscreenchange", function () {
