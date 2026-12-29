@@ -1617,7 +1617,7 @@ var ConvCodecs = (function () {
         /* ---------------- Web Audio graph ---------------- */
         var actx = null, analyser = null, masterGain = null, decks = null, freqData = null, bandEdges = null;
         var eqIn = null, eqFilters = [];
-        var fxPanner = null, fxLfoGain = null, fxDry = null, fxRevGain = null;
+        var fxPanner = null, fxLfoGain = null, fxBypass = null, fxOut = null, fxRevGain = null;
         var volumeLevel = 0.9; // 0..1, applied through the gain node (see setVol)
         var bandVals = new Array(BANDS).fill(0);
         var bandPeaks = new Array(BANDS).fill(0);
@@ -1712,34 +1712,114 @@ var ConvCodecs = (function () {
           });
           eqIn.connect(eqFilters[0]);
           for (var ei = 0; ei < eqFilters.length - 1; ei++) eqFilters[ei].connect(eqFilters[ei + 1]);
-          // 8D effect sits after the EQ, before the analyser: a slow LFO
-          // sweeps a stereo panner left<->right (the rotation) with a touch
-          // of generated reverb for space. Depth/wet ramp from 0, so with
-          // the toggle off the signal passes through untouched.
+          // 8D effect (site only), rebuilt for clean bass and no clipping.
+          // Design follows standard mastering practice rather than panning
+          // the whole mix: a 4th-order Linkwitz-Riley crossover (two cascaded
+          // Butterworth biquads per side, which sum flat and in phase) splits
+          // at 180 Hz. Everything below stays centred/mono and never enters
+          // the panner or the reverb, so kick/sub/bass cannot swing, smear or
+          // distort. Only the band above the crossover rotates, through
+          // Web Audio's equal-power StereoPannerNode (MDN / W3C Web Audio),
+          // at a moderate depth. The hall is a parallel ConvolverNode send
+          // (MDN: impulse-response reverb) fed only above 400 Hz, with
+          // pre-delay, a frequency-damped 3.4 s stereo impulse response
+          // normalised to a known energy, and the wet return panned gently
+          // against the dry rotation. Gain staging: dry band slightly under
+          // unity, low wet level, -1.3 dB output headroom, and a peak-only
+          // limiter (DynamicsCompressorNode, per W3C guidance for avoiding
+          // clipping) that only catches true peaks. When the toggle is off
+          // a parallel bypass carries the signal and the effect output is
+          // exactly 0, so the off state is untouched.
           var eqOut = eqFilters[eqFilters.length - 1];
-          fxDry = actx.createGain(); fxDry.gain.value = 1;
+          fxBypass = actx.createGain(); fxBypass.gain.value = 1;
+          eqOut.connect(fxBypass); fxBypass.connect(analyser);
+          var fxIn = actx.createGain(); fxIn.gain.value = 1;
+          eqOut.connect(fxIn);
+          var fxSum = actx.createGain(); fxSum.gain.value = 1;
+          function fxBiquad(type, freq) {
+            var f = actx.createBiquadFilter();
+            f.type = type; f.frequency.value = freq; f.Q.value = Math.SQRT1_2;
+            return f;
+          }
+          // Low band: Linkwitz-Riley low-pass pair -> forced mono -> sum.
+          var fxLow1 = fxBiquad("lowpass", 180), fxLow2 = fxBiquad("lowpass", 180);
+          var fxLowMono = actx.createGain(); fxLowMono.gain.value = 1;
+          fxLowMono.channelCount = 1;
+          fxLowMono.channelCountMode = "explicit";
+          fxLowMono.channelInterpretation = "speakers";
+          fxIn.connect(fxLow1); fxLow1.connect(fxLow2); fxLow2.connect(fxLowMono); fxLowMono.connect(fxSum);
+          // High band: Linkwitz-Riley high-pass pair -> rotating dry path.
+          var fxHigh1 = fxBiquad("highpass", 180), fxHigh2 = fxBiquad("highpass", 180);
+          var fxHighBus = actx.createGain(); fxHighBus.gain.value = 1;
+          fxIn.connect(fxHigh1); fxHigh1.connect(fxHigh2); fxHigh2.connect(fxHighBus);
+          var fxDryHigh = actx.createGain(); fxDryHigh.gain.value = 0.97;
+          fxDryHigh.connect(fxSum);
+          var fxLfo = null;
           if (actx.createStereoPanner) {
             fxPanner = actx.createStereoPanner(); fxPanner.pan.value = 0;
-            var lfo = actx.createOscillator(); lfo.type = "sine"; lfo.frequency.value = 0.09;
-            fxLfoGain = actx.createGain(); fxLfoGain.gain.value = 0;
-            lfo.connect(fxLfoGain); fxLfoGain.connect(fxPanner.pan); lfo.start();
-            eqOut.connect(fxPanner); fxPanner.connect(fxDry);
+            fxLfo = actx.createOscillator(); fxLfo.type = "sine"; fxLfo.frequency.value = 0.08;
+            fxLfoGain = actx.createGain(); fxLfoGain.gain.value = 0.68;
+            fxLfo.connect(fxLfoGain); fxLfoGain.connect(fxPanner.pan); fxLfo.start();
+            fxHighBus.connect(fxPanner); fxPanner.connect(fxDryHigh);
           } else {
-            eqOut.connect(fxDry);
+            fxHighBus.connect(fxDryHigh);
           }
-          fxDry.connect(analyser);
+          // Large-hall reverb send: high-passed so no bass enters the tail,
+          // pre-delay keeps the dry attack clear, wet return counter-pans.
           try {
+            var fxRevHp = fxBiquad("highpass", 400);
+            var fxRevLp = fxBiquad("lowpass", 6800);
+            var fxPreDelay = actx.createDelay(0.2); fxPreDelay.delayTime.value = 0.04;
             var conv = actx.createConvolver();
-            var irLen = Math.floor(actx.sampleRate * 1.8);
+            conv.normalize = false; // we normalise the IR energy ourselves
+            var irSec = 3.4;
+            var irLen = Math.floor(actx.sampleRate * irSec);
             var ir = actx.createBuffer(2, irLen, actx.sampleRate);
+            var early = [0.011, 0.017, 0.026, 0.039, 0.057, 0.083];
             for (var ch = 0; ch < 2; ch++) {
               var d = ir.getChannelData(ch);
-              for (var si = 0; si < irLen; si++) d[si] = (Math.random() * 2 - 1) * Math.pow(1 - si / irLen, 2.6);
+              var lpState = 0, energy = 0;
+              for (var si = 0; si < irLen; si++) {
+                var tt = si / irLen;
+                // Diffuse tail: decorrelated noise, exponentially decaying,
+                // progressively low-passed so the hall darkens as it fades
+                // (air absorption), instead of a bright white-noise wash.
+                var white = Math.random() * 2 - 1;
+                var coeff = 0.42 - 0.34 * tt;
+                lpState += coeff * (white - lpState);
+                var env = Math.exp(-4.2 * tt) * Math.min(1, si / (actx.sampleRate * 0.012));
+                d[si] = lpState * env;
+              }
+              for (var ei2 = 0; ei2 < early.length; ei2++) {
+                var pos = Math.floor(actx.sampleRate * early[ei2] * (ch ? 1.13 : 1));
+                if (pos < irLen) d[pos] += (ei2 % 2 ? -1 : 1) * 0.16 * Math.pow(0.72, ei2);
+              }
+              for (var ni = 0; ni < irLen; ni++) energy += d[ni] * d[ni];
+              var scale = Math.sqrt(0.055 / Math.max(energy, 1e-12));
+              for (var mi = 0; mi < irLen; mi++) d[mi] *= scale;
             }
             conv.buffer = ir;
-            fxRevGain = actx.createGain(); fxRevGain.gain.value = 0;
-            eqOut.connect(conv); conv.connect(fxRevGain); fxRevGain.connect(analyser);
+            fxRevGain = actx.createGain(); fxRevGain.gain.value = 0.85;
+            fxHighBus.connect(fxRevHp); fxRevHp.connect(fxRevLp); fxRevLp.connect(fxPreDelay);
+            fxPreDelay.connect(conv); conv.connect(fxRevGain);
+            if (actx.createStereoPanner && fxLfo) {
+              var fxRevPanner = actx.createStereoPanner(); fxRevPanner.pan.value = 0;
+              var fxRevLfoGain = actx.createGain(); fxRevLfoGain.gain.value = -0.38;
+              fxLfo.connect(fxRevLfoGain); fxRevLfoGain.connect(fxRevPanner.pan);
+              fxRevGain.connect(fxRevPanner); fxRevPanner.connect(fxSum);
+            } else {
+              fxRevGain.connect(fxSum);
+            }
           } catch (e) { fxRevGain = null; }
+          // Peak-only safety limiter, then headroom output (0 when off).
+          var fxLimiter = actx.createDynamicsCompressor();
+          fxLimiter.threshold.value = -1.8;
+          fxLimiter.knee.value = 3;
+          fxLimiter.ratio.value = 20;
+          fxLimiter.attack.value = 0.005;
+          fxLimiter.release.value = 0.22;
+          fxOut = actx.createGain(); fxOut.gain.value = 0;
+          fxSum.connect(fxLimiter); fxLimiter.connect(fxOut); fxOut.connect(analyser);
           applyEightD(true);
           decks = deckEls.map(function (el, idx) {
             var src = actx.createMediaElementSource(el);
@@ -3332,10 +3412,12 @@ var ConvCodecs = (function () {
         /* ---------------- 8D effect toggle ---------------- */
         function applyEightD(instant) {
           if (!actx) return;
-          var t = actx.currentTime, tc = instant ? 0.01 : 0.6;
-          if (fxLfoGain) fxLfoGain.gain.setTargetAtTime(eightDOn ? 0.85 : 0, t, tc);
-          if (fxRevGain) fxRevGain.gain.setTargetAtTime(eightDOn ? 0.16 : 0, t, tc);
-          if (fxDry) fxDry.gain.setTargetAtTime(eightDOn ? 0.94 : 1, t, tc);
+          // Crossfade bypass <-> effect. Both gains share one time constant
+          // and the effect side peaks at 0.86 (-1.3 dB headroom), so the
+          // correlated dry signal can never sum above unity mid-fade.
+          var t = actx.currentTime, tc = instant ? 0.01 : 0.28;
+          if (fxBypass) fxBypass.gain.setTargetAtTime(eightDOn ? 0 : 1, t, tc);
+          if (fxOut) fxOut.gain.setTargetAtTime(eightDOn ? 0.86 : 0, t, tc);
         }
         (function buildEightD() {
           var btn = document.getElementById("eightDToggle");
